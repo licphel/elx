@@ -1,12 +1,12 @@
 package io.viki.elx.compile;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Disassembler;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lex.Token;
-import io.viki.elx.lex.Tokenizer;
+import io.viki.elx.api.Token;
+import io.viki.elx.api.Tokenizer;
 import io.viki.elx.memory.*;
 import io.viki.elx.vm.VM;
 
@@ -152,7 +152,7 @@ public final class CompilerTests {
       failure(IllegalArgumentException.class,()->vm.execute(COMPILER.compile("local x=1; return false||x")));
       failure(IllegalArgumentException.class,()->vm.execute(COMPILER.compile("local x=1.0; return x&2")));
       failure(IllegalArgumentException.class,()->vm.execute(COMPILER.compile("local x='s'; return int(x)")));
-      failure(SyntaxException.class,()->COMPILER.compile("local x=1; return long(&x)"));
+      failure(CompileException.class,()->COMPILER.compile("local x=1; return long(&x)"));
       failure(IllegalArgumentException.class,()->vm.execute(COMPILER.compile("return ptr(1l)")));
       failure(ArithmeticException.class,()->vm.execute(COMPILER.compile("local x=0; return 1/x")));
       check(regs.depth()==0);vm.budget(512);
@@ -169,7 +169,7 @@ public final class CompilerTests {
     check(identifiers.next().kind()==Token.EOF);
     check(new Tokenizer("env").next().kind()==Token.ENV);
     try{COMPILER.compile("local x=1\r\n\r\nreturn @");throw new AssertionError("Missing diagnostic");}
-    catch(SyntaxException error){check(error.span().line()==3);check(error.span().column()==8);}
+    catch(CompileException error){check(error.span().line()==3);check(error.span().column()==8);}
   }
   private static void diagnostics(){
     String[] invalid={
@@ -181,9 +181,9 @@ public final class CompilerTests {
       "return 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17", "return 1 ? 2",
       "local x=1; x+=", "} else { }", "for i=0, true, i+=1 {", "return (1+2", "return true && null"
     };
-    for(String source:invalid)failure(SyntaxException.class,()->COMPILER.compile(source));
+    for(String source:invalid)failure(CompileException.class,()->COMPILER.compile(source));
     StringBuilder registers=new StringBuilder();for(int i=0;i<257;i++)registers.append("local x").append(i).append("=0;");
-    failure(SyntaxException.class,()->COMPILER.compile(registers.toString()));
+    failure(CompileException.class,()->COMPILER.compile(registers.toString()));
   }
   private static void expect(VM vm,String source,Type type,long bits){expect(vm,source,new Type[]{type},new long[]{bits});}
   private static void expect(VM vm,String source,Type[] types,long[] values){

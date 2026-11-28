@@ -22,44 +22,41 @@
  * SOFTWARE.
  */
 
-package io.viki.elx;
+package io.viki.elx.lib;
 
-import io.viki.elx.lex.Token;
-
-import java.io.Serial;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Unchecked syntax diagnostic with the source span that caused compilation to fail.
- *
- * <p>The span preserves the original UTF-16 offsets as well as one-based line and column
- * coordinates, allowing editors and callers to highlight the source without reconstructing the
- * tokenizer's position state.
- *
- * @see Token.Span
+ * Host extension point that resolves a module name into source text and its
+ * compile-time library. Resolution happens when the VM loads a module; the
+ * resolver may return {@code null} to indicate that the name is unknown.
  */
-public final class SyntaxException extends RuntimeException {
-  @Serial
-  private static final long serialVersionUID = 2026111000L;
-  private final Token.Span span;
+@FunctionalInterface
+public interface SourceResolver {
+  /**
+   * Resolves one module name.
+   *
+   * @param name requested module name
+   * @return source description, or {@code null} when unresolved
+   */
+  @Nullable Source resolve(String name);
 
   /**
-   * Creates a syntax diagnostic for a source span.
+   * Source text and library definitions returned by a module resolver.
    *
-   * @param message human-readable description of the syntax error
-   * @param span    source span associated with the error
+   * @param name    module name used in diagnostics
+   * @param text    module source text
+   * @param library the parent library
    */
-  public SyntaxException(String message, Token.Span span) {
-    super((span.sourceName() == null ? "" : span.sourceName() + ":")
-        + "Line " + span.line() + ", column " + span.column() + ": " + message);
-    this.span = span;
-  }
-
-  /**
-   * Returns the source span associated with this diagnostic.
-   *
-   * @return source span for the syntax error
-   */
-  public Token.Span span() {
-    return span;
+  record Source(String name, String text, SymbolLibrary library) {
+    /**
+     * Creates a source description using an empty compile-time library.
+     *
+     * @param name module name used in diagnostics
+     * @param text module source text
+     */
+    public Source(String name, String text) {
+      this(name, text, SymbolLibrary.EMPTY);
+    }
   }
 }

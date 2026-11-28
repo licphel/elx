@@ -31,10 +31,18 @@ package io.viki.elx.memory;
  * be empty before being closed.
  */
 public interface Regs extends AutoCloseable {
-  /** @return arena used to allocate owned register windows */
+  /**
+   * Returns the arena allocating owned register windows.
+   *
+   * @return shared arena
+   */
   Arena arena();
 
-  /** @return memory containing all active and borrowed windows */
+  /**
+   * Returns the memory containing active and borrowed register windows.
+   *
+   * @return backing register memory
+   */
   Memory memory();
 
   /**
@@ -81,7 +89,11 @@ public interface Regs extends AutoCloseable {
    */
   int size();
 
-  /** @return number of nested active windows */
+  /**
+   * Counts nested windows currently active on this register stack.
+   *
+   * @return active nesting depth
+   */
   int depth();
 
   /**

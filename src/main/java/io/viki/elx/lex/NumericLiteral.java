@@ -24,7 +24,9 @@
 
 package io.viki.elx.lex;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Token;
+
+import io.viki.elx.api.Type;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

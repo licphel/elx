@@ -1,7 +1,7 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 
 import java.time.Instant;
@@ -11,8 +11,15 @@ public final class TimeStd {
   private TimeStd() {
   }
 
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  /**
+   * Builds the internal native definitions for wall-clock, monotonic, and ISO timestamp queries.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("millis", args -> {
       args.arity(0);
       args.rl(System.currentTimeMillis());

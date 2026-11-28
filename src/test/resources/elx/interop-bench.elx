@@ -1,0 +1,34 @@
+// Edit this file and run InteropBench.main. Java hosts are installed before evaluation.
+function identity(value) { return value; }
+function add(a, b, c = 3) { return a + b + c; }
+function doubleValue(value) { return value * 2; }
+function empty() {}
+function explicitNull() { return null; }
+function scalars() { return 1b, 2s, 3, 4l, 5.0f, 6.0d, true, "hello", null; }
+function configuration() {
+  return {name="demo", count=3, child={enabled=true}, items=[10, 20, 30], nullable=null};
+}
+function closure(base) { return function(value) { return base + value; }; }
+function callback(functionValue, value) { return functionValue(value) + 1; }
+function bounce(value) { return hostBounce(value); }
+function hostFields(object) { object.value = object.value + 5; return object, object.value; }
+function hostCall(object) { return object(7); }
+function hostMulti() { local a, b, c = hostReturns(); return a, b, c; }
+function fail() { throw("expected-script-failure"); }
+function failHost() { return hostFails(); }
+function callableTable() {
+  local result = {base=10};
+  setmetatable(result, {call=function(self, value) { return self.base + value; }});
+  return result;
+}
+function metadata() {
+  local result = {stored=2};
+  setmetatable(result, {
+    get=function(self, key) {
+      if (key == "unknown") { return 99; }
+      return getrawattr(self, key);
+    },
+    set=function(self, key, value) { setrawattr(self, "stored", value * 2); }
+  });
+  return result;
+}

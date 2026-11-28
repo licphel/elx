@@ -1,7 +1,7 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 
 import java.io.File;
@@ -12,8 +12,15 @@ public final class PathStd {
   private PathStd() {
   }
 
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  /**
+   * Builds the internal native definitions for host-platform path manipulation without filesystem reads.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.text("separator", File.separator);
     library.function("normalize", args -> {
       args.arity(1);

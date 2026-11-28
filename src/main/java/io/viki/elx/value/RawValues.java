@@ -24,7 +24,7 @@
 
 package io.viki.elx.value;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.asm.Op;
 import io.viki.elx.lib.ValueText;
@@ -146,6 +146,14 @@ public final class RawValues {
     return RawValues.hash(memory, Slot.type(memory, value), Slot.bits(memory, value));
   }
 
+  /**
+   * Hashes a slot for raw table probing, using the string store for text values.
+   * Semantic HASH hooks are deliberately bypassed so table key lookup remains stable.
+   *
+   * @param heap owning managed heap
+   * @param value source value slot
+   * @return hash compatible with raw equality
+   */
   public static long hash(ElxHeap heap, long value) {
     Memory memory = heap.memory();
     Type type = Slot.type(memory, value);
@@ -702,6 +710,17 @@ public final class RawValues {
     }
   }
 
+  /**
+   * Reads a list or table directly without semantic GET hooks.
+   * List indices are bounds checked; absent table keys produce VOID.
+   *
+   * @param memory owning slot memory
+   * @param target list or table value slot
+   * @param key index or table-key slot
+   * @param result destination slot
+   * @throws IllegalArgumentException if the target is not indexable
+   * @throws IndexOutOfBoundsException if a list index is invalid
+   */
   public static void getIndex(Memory memory, long target, long key, long result) {
     Type type = Slot.type(memory, target);
     long pointer = Slot.bits(memory, target);

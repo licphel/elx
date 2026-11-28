@@ -1,6 +1,6 @@
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 /**
  * O1 register bytecode. Every operand register stores a complete tagged ELX

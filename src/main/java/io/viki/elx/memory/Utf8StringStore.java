@@ -2,6 +2,8 @@ package io.viki.elx.memory;
 
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 
+import java.util.Objects;
+
 /** Thread-confined UTF-8 backend; cached metadata is discarded when storage is freed. */
 final class Utf8StringStore implements StringStore {
   private final ElxHeap heap;
@@ -31,7 +33,7 @@ final class Utf8StringStore implements StringStore {
   }
 
   @Override
-  public String exportJava(long string) {
+  public String text(long string) {
     return heap.exportString(string);
   }
 
@@ -96,7 +98,7 @@ final class Utf8StringStore implements StringStore {
 
   @Override
   public long slice(long string, int from, int to) {
-    java.util.Objects.checkFromToIndex(from, to, codePointLength(string));
+    Objects.checkFromToIndex(from, to, codePointLength(string));
     int start = -1, end = -1, count = 0, bytes = utf8Length(string);
     for (int i = 0; i <= bytes; i++) {
       if (i == bytes || (memory.load8(string + 4 + i) & 0xc0) != 0x80) {

@@ -1,7 +1,7 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 
 import java.nio.charset.StandardCharsets;
@@ -24,8 +24,8 @@ public final class UtilStd {
    * @param vm owning VM (unused by current operations, kept for signature symmetry)
    * @return frozen module library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("encodeBase64", args -> {
       args.arity(1);
       args.rs(Base64.getEncoder()

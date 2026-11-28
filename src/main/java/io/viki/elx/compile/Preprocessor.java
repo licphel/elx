@@ -24,14 +24,15 @@
 
 package io.viki.elx.compile;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
 import io.viki.elx.lex.Lexer;
-import io.viki.elx.lex.Token;
-import io.viki.elx.lex.Tokenizer;
+import io.viki.elx.api.Token;
+import io.viki.elx.api.Tokenizer;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 
 /**
@@ -135,7 +136,7 @@ final class Preprocessor {
 
   private static String identity(String sourceName) {
     try {
-      return java.nio.file.Path.of(sourceName).toRealPath().toString();
+      return Path.of(sourceName).toRealPath().toString();
     } catch (IOException | RuntimeException ignored) {
       return sourceName;
     }
@@ -250,12 +251,12 @@ final class Preprocessor {
         .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + '"';
   }
 
-  private static SyntaxException error(String message, Piece piece) {
-    return new SyntaxException(message, piece.origin());
+  private static CompileException error(String message, Piece piece) {
+    return new CompileException(message, piece.origin());
   }
 
-  private static SyntaxException error(String message, Token.Span span) {
-    return new SyntaxException(message, span);
+  private static CompileException error(String message, Token.Span span) {
+    return new CompileException(message, span);
   }
 
   private List<Piece> process(String sourceName, String source) {
@@ -264,11 +265,11 @@ final class Preprocessor {
       return List.of();
     }
     if (includeStack.size() == MAX_INCLUDE_DEPTH) {
-      throw new SyntaxException("Include nesting exceeds " + MAX_INCLUDE_DEPTH,
+      throw new CompileException("Include nesting exceeds " + MAX_INCLUDE_DEPTH,
           sourceSpan(sourceName, source, Token.ERROR));
     }
     if (!includeStack.add(identity)) {
-      throw new SyntaxException("Recursive include: " + sourceName,
+      throw new CompileException("Recursive include: " + sourceName,
           sourceSpan(sourceName, source, Token.ERROR));
     }
     try {
@@ -440,7 +441,7 @@ final class Preprocessor {
     }
     try {
       return new IfExpression(text.toString(), directive).parse() != 0;
-    } catch (SyntaxException failure) {
+    } catch (CompileException failure) {
       throw failure;
     } catch (RuntimeException failure) {
       throw error("Invalid #if expression: " + failure.getMessage(), directive);

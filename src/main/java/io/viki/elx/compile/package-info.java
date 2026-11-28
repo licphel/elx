@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal source preprocessing and O1 code generation.
+ * A compilation owns its parser, scopes, macros, and diagnostics.
+ * Applications enter through api.Context; compiled code contains no live Context-local heap values.
+ */
 @NullMarked
 package io.viki.elx.compile;
 

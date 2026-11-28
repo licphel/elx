@@ -24,11 +24,13 @@
 
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.lib.ValueSpan;
+
+import io.viki.elx.api.Type;
+import io.viki.elx.api.Context;
+import io.viki.elx.api.Metamethod;
 import io.viki.elx.asm.*;
-import io.viki.elx.lib.DynamicLibrary;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.ValueText;
+import io.viki.elx.lib.*;
 import io.viki.elx.memory.*;
 import io.viki.elx.value.*;
 
@@ -36,6 +38,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Thread-confined register interpreter. Borrows heaps/registers/Memory; close the
@@ -47,7 +50,7 @@ import java.util.function.Consumer;
 public final class VM implements AutoCloseable {
   /** Limit synchronous host/hook reentry before exhausting the Java call stack. */
   private static final int MAX_REENTRY = 128;
-  private static final int MAX_RESULTS = io.viki.elx.lib.Call.MAX_RESULTS;
+  private static final int MAX_RESULTS = NativeCall.MAX_RESULTS;
   private static final int POLL_MASK = 255;
   private static final int INVERT_RESULT = 1 << 8;
   private static final long DEFAULT_GC_INTERVAL = 1L << 20;
@@ -75,6 +78,28 @@ public final class VM implements AutoCloseable {
   private long lastResults;
   private long executed, budget = 100_000_000L, nextFrameToken = 1;
   private boolean closed, gcRequested, gcPressure;
+  private @Nullable Context hostContext;
+
+  /**
+   * Attaches the public integration owner used by reentrant Java callback bridges.
+   * Internal VMs without a public Context do not need this association.
+   *
+   * @param owner owning integration Context
+   */
+  public void hostContext(Context owner) {
+    hostContext = owner;
+  }
+
+  /**
+   * Obtains the integration owner when executing a public HostFunction binding.
+   *
+   * @return associated public Context
+   * @throws IllegalStateException if this VM was constructed without an integration owner
+   */
+  public Context hostContext() {
+    if (hostContext == null) throw new IllegalStateException("VM has no host Context");
+    return hostContext;
+  }
 
   /**
    * Creates an interpreter over shared heap, external-object, and register
@@ -111,11 +136,11 @@ public final class VM implements AutoCloseable {
   /**
    * Creates a GC-traced native function value in this VM.
    *
-   * @param function callback invoked with a borrowed {@link io.viki.elx.lib.Call}
+   * @param function callback invoked with a borrowed {@link NativeCall}
    * @return VM-local function handle
    * @throws IllegalStateException if the VM is closed
    */
-  public long function(io.viki.elx.lib.HostFunction function) {
+  public long function(NativeFunction function) {
     checkOpen();
     long header = heap.allocate(ElxHeap.Layout.CLOSURE, 3);
     Slot.write(memory, header, Type.INT, -1);
@@ -143,23 +168,27 @@ public final class VM implements AutoCloseable {
   }
 
   /**
-   * Borrows a zero-initialized, GC-rooted span of scratch slots.
+   * Opens a zero-initialized, GC-rooted call frame with separate input and result windows.
    *
    * @param count requested slot count
-   * @return scope that releases the slots when closed
+   * @return caller-owned frame; close after consuming borrowed results
    * @throws IllegalArgumentException if {@code count} is negative
    * @throws IllegalStateException    if the VM is closed
    */
-  public Slots.Scope borrowSlots(int count) {
+  public NativeCall call(int count) {
     if (count < 0) {
       throw new IllegalArgumentException("Negative scratch size: " + count);
     }
     // Owned register windows are already initialized by JavaRegs.enter.
-    long base = regs.enter(Math.max(1, count));
-    return new Slots.Scope(this, base, count);
+    return CallFrame.open(this, count, NativeCall.MAX_RESULTS);
   }
 
-  void releaseSlots() {
+  long enterCallFrame(int count) {
+    return regs.enter(count);
+  }
+
+  void leaveCallFrame(long base) {
+    if (regs.base() != base) throw new IllegalStateException("NativeCall frames must close in nested order");
     regs.leave();
   }
 
@@ -326,7 +355,7 @@ public final class VM implements AutoCloseable {
    * @param library library whose loader root is released
    * @throws IllegalStateException if the VM is closed
    */
-  public void unload(Library library) {
+  public void unload(SymbolLibrary library) {
     modules.invalidateNameCache();
     linker.unload(library);
   }
@@ -427,7 +456,7 @@ public final class VM implements AutoCloseable {
 
   /**
    * Formats a slot value recursively, protecting against cycles in containers.
-   * Table {@code __str} hooks are executed when present; otherwise lists and
+   * Table {@code str} hooks are executed when present; otherwise lists and
    * tables are traversed in their iteration order.
    *
    * @param value source slot
@@ -445,7 +474,7 @@ public final class VM implements AutoCloseable {
       long result = arena.allocate(Slot.SIZE);
       try {
         safePoint();
-        int returned = external.nmeta(bits, Metamethod.STR, 0, 0, result, 1);
+        int returned = external.nmeta(bits, Metamethod.STR, value, 1, result, 1);
         if (returned == 1 && Slot.type(memory, result) == Type.STRING) {
           return heap.exportString(Slot.bits(memory, result));
         }
@@ -562,7 +591,7 @@ public final class VM implements AutoCloseable {
    * @return VM-local export table
    * @throws IllegalStateException if the VM is closed or the library is already invalid
    */
-  public DynamicLibrary link(Library library) {
+  public LinkedLibrary link(SymbolLibrary library) {
     checkOpen();
     return linker.link(library);
   }
@@ -840,11 +869,14 @@ public final class VM implements AutoCloseable {
             if (op == Op.GETI) ElxList.get(memory, list, index, a);
             else ElxList.set(heap, list, index, b);
           } else {
-            try (Slots.Scope key = borrowSlots(1)) {
-              key.setInt(0, index);
-              if (op == Op.GETI) readIndex(a, b, Slots.address(key, 0));
-              else writeIndex(a, Slots.address(key, 0), b);
+            long keyAddress = regs.enter(1);
+            try {
+              Slot.write(memory, keyAddress, Type.INT, index);
+              if (op == Op.GETI) readIndex(a, b, keyAddress);
+              else writeIndex(a, keyAddress, b);
               completeRuntimeHook(depth);
+            } finally {
+              regs.leave();
             }
           }
         }
@@ -958,7 +990,7 @@ public final class VM implements AutoCloseable {
     boolean list = (control & 256) != 0;
     int count = list ? Pointers.argumentCount(memory, sequence) : Pointers.dereferenceCount(memory, sequence);
     if (count > 255) {
-      throw new IllegalArgumentException("Call argument count exceeds 255");
+      throw new IllegalArgumentException("NativeCall argument count exceeds 255");
     }
     callValue(result, function, list ? Pointers.argumentData(heap, sequence, frameTokens, bases, depth) : pointerData(sequence),
         count, control & 255);
@@ -1005,8 +1037,9 @@ public final class VM implements AutoCloseable {
       return;
     }
     if (target == Type.BOOL && (actual == Type.TABLE || actual == Type.EXTERNAL)) {
-      try (Slots.Scope arguments = borrowSlots(1)) {
-        long args = Slots.address(arguments, 0);
+      long args = regs.enter(1);
+      try {
+
         Slot.copy(memory, args, source, 1);
         int returned;
         if (actual == Type.EXTERNAL) {
@@ -1022,6 +1055,8 @@ public final class VM implements AutoCloseable {
         if (returned != 1 || Slot.type(memory, out) != Type.BOOL) {
           throw new IllegalArgumentException("bool metamethod must return one BOOL");
         }
+      } finally {
+        regs.leave();
       }
     } else {
       Slot.write(memory, out, target, Type.cast(Slot.bits(memory, source), actual, target));
@@ -1068,7 +1103,7 @@ public final class VM implements AutoCloseable {
     }
   }
 
-  private void namedCall(long destination, long functionSlot, long arguments, CallSite site) {
+  int namedCall(long destination, long functionSlot, long arguments, CallSite site) {
     safePoint();
     long function = Slot.bits(memory, functionSlot);
     Type callableType = Slot.type(memory, functionSlot);
@@ -1175,7 +1210,7 @@ public final class VM implements AutoCloseable {
           throw new IllegalArgumentException("Missing argument '" + parameters.names().get(i) + "'");
         }
       }
-      executeHook(function, bound, fixed + extra, destination, site.resultCapacity());
+      return executeHook(function, bound, fixed + extra, destination, site.resultCapacity());
     } finally {
       regs.leave();
     }
@@ -1271,14 +1306,15 @@ public final class VM implements AutoCloseable {
   }
 
   boolean operatorHook(Op op, int relation, long result, long left, long right) {
-    int method = Metamethod.operator(op, relation);
+    int method = MetamethodLookup.operator(op, relation);
     if (method < 0) {
       return false;
     }
     boolean unary = op == Op.NEG || op == Op.POS || op == Op.BNOT || op == Op.NOT || op == Op.INC || op == Op.DEC || op == Op.HASH;
     int count = unary ? 1 : 2;
-    try (Slots.Scope arguments = borrowSlots(count)) {
-      long args = Slots.address(arguments, 0);
+    long args = regs.enter(count);
+    try {
+
       Slot.copy(memory, args, left, 1);
       if (!unary) {
         Slot.copy(memory, args + Slot.SIZE, right, 1);
@@ -1319,6 +1355,8 @@ public final class VM implements AutoCloseable {
         }
         return true;
       }
+    } finally {
+      regs.leave();
     }
     return false;
   }
@@ -1343,8 +1381,9 @@ public final class VM implements AutoCloseable {
     if (type != Type.TABLE && type != Type.EXTERNAL) {
       throw new IllegalArgumentException("Not callable: " + type);
     }
-    try (Slots.Scope args = borrowSlots(count + 1)) {
-      long data = Slots.address(args, 0);
+    long data = regs.enter(count + 1);
+    try {
+
       Slot.copy(memory, data, callable, 1);
       if (count > 0) {
         Slot.copy(memory, data + Slot.SIZE, inputs, count);
@@ -1359,6 +1398,8 @@ public final class VM implements AutoCloseable {
         throw new IllegalArgumentException("Table is not callable: missing call metamethod");
       }
       return Math.min(executeHook(Slot.bits(memory, hook), data, count + 1, outputs, capacity), capacity);
+    } finally {
+      regs.leave();
     }
   }
 
@@ -1386,13 +1427,16 @@ public final class VM implements AutoCloseable {
       ElxTable.get(heap, table, key, result);
       return;
     }
-    try (Slots.Scope args = borrowSlots(2)) {
-      long data = Slots.address(args, 0);
+    long data = regs.enter(2);
+    try {
+
       Slot.write(memory, data, Type.TABLE, table);
       Slot.copy(memory, data + Slot.SIZE, key, 1);
       if (executeHook(Slot.bits(memory, hook), data, 2, result, 1) != 1) {
         throw new IllegalArgumentException("GET metamethod must return one value");
       }
+    } finally {
+      regs.leave();
     }
   }
 
@@ -1412,12 +1456,15 @@ public final class VM implements AutoCloseable {
       RawValues.setIndex(heap, target, key, value);
       return;
     }
-    try (Slots.Scope args = borrowSlots(3)) {
-      long data = Slots.address(args, 0);
+    long data = regs.enter(3);
+    try {
+
       Slot.copy(memory, data, target, 1);
       Slot.copy(memory, data + Slot.SIZE, key, 1);
       Slot.copy(memory, data + 2L * Slot.SIZE, value, 1);
       executeHook(Slot.bits(memory, hook), data, 3, 0, 0);
+    } finally {
+      regs.leave();
     }
   }
 

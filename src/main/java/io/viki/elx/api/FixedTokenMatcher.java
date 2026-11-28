@@ -22,7 +22,7 @@
  * SOFTWARE.
  */
 
-package io.viki.elx.lex;
+package io.viki.elx.api;
 
 import org.jspecify.annotations.Nullable;
 

@@ -24,7 +24,8 @@
 
 package io.viki.elx.value;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
+import io.viki.elx.api.Metamethod;
 import io.viki.elx.asm.Op;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.Memory;
@@ -43,7 +44,13 @@ public final class ElxTable {
   private ElxTable() {
   }
 
-  /** Monotonic structural version, unchanged when replacing an existing value. */
+  /**
+   * Reads the mutation generation used to invalidate raw cursors.
+   *
+   * @param memory owning VM memory
+   * @param table live table pointer
+   * @return current mutation generation
+   */
   public static long version(Memory memory, long table) {
     return Slot.bits(memory, Slot.address(table, 5));
   }
@@ -125,7 +132,7 @@ public final class ElxTable {
       if (Slot.type(memory, at) != Type.STRING) {
         continue;
       }
-      int method = Metamethod.name(memory, Slot.bits(memory, at));
+      int method = MetamethodLookup.name(memory, Slot.bits(memory, at));
       if (method < 0) {
         continue;
       }
@@ -192,6 +199,16 @@ public final class ElxTable {
     return own(memory, table, key, RawValues.hash(memory, key));
   }
 
+  /**
+   * Finds an entry using the owning heap's string-aware raw hashing.
+   * No metatable hook runs. The returned slot remains borrowed from table storage and can move
+   * when the table is resized or structurally modified.
+   *
+   * @param heap owning managed heap
+   * @param table live table pointer
+   * @param key source key slot
+   * @return value slot address, or zero if the key is absent
+   */
   public static long own(ElxHeap heap, long table, long key) {
     return own(heap.memory(), table, key, RawValues.hash(heap, key));
   }
@@ -204,17 +221,27 @@ public final class ElxTable {
   }
 
   /**
-   * Reads a key and writes its value or {@link Type#NULL} to {@code result}.
+   * Reads a raw table entry without metatable dispatch.
+   * An absent key writes VOID, preserving the distinction from a stored null value.
    *
    * @param memory memory containing the table
-   * @param table  table pointer
-   * @param key    source key slot
+   * @param table live table pointer
+   * @param key source key slot
    * @param result destination slot
    */
   public static void get(Memory memory, long table, long key, long result) {
     get(memory, own(memory, table, key), result);
   }
 
+  /**
+   * Reads a raw table entry using the heap's string store, without GET dispatch.
+   * An absent key writes VOID; stored null remains NULL.
+   *
+   * @param heap owning managed heap
+   * @param table live table pointer
+   * @param key source key slot
+   * @param result destination slot
+   */
   public static void get(ElxHeap heap, long table, long key, long result) {
     get(heap.memory(), own(heap, table, key), result);
   }
@@ -243,7 +270,7 @@ public final class ElxTable {
       return false;
     }
     long hooks = Slot.bits(memory, Slot.address(table, HOOKS));
-    int method = hooks != 0 && Slot.type(memory, key) == Type.STRING ? Metamethod.name(memory, Slot.bits(memory, key)) : -1;
+    int method = hooks != 0 && Slot.type(memory, key) == Type.STRING ? MetamethodLookup.name(memory, Slot.bits(memory, key)) : -1;
     if (method >= 0) {
       Slot.write(memory, Slot.address(hooks, method), Type.NULL, 0);
     }
@@ -285,7 +312,7 @@ public final class ElxTable {
     Type type = Slot.type(memory, key);
     long bits = Slot.bits(memory, key);
     long hooks = Slot.bits(memory, Slot.address(table, HOOKS));
-    int method = hooks != 0 && type == Type.STRING ? Metamethod.name(memory, bits) : -1;
+    int method = hooks != 0 && type == Type.STRING ? MetamethodLookup.name(memory, bits) : -1;
     if (method >= 0) {
       ElxTable.validateHook(memory, method, value);
     }

@@ -24,7 +24,7 @@
 
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import org.jspecify.annotations.Nullable;
 
 /**

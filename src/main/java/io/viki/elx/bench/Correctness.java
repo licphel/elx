@@ -24,7 +24,7 @@
 
 package io.viki.elx.bench;
 
-import io.viki.elx.SyntaxException;
+import io.viki.elx.api.CompileException;
 import io.viki.elx.asm.Optimization;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
@@ -82,7 +82,7 @@ final class Correctness {
   private static void expectSyntaxError(String source) {
     try {
       new Compiler().compile(source, Builtins.standard(), Optimization.O1);
-    } catch (SyntaxException expected) {
+    } catch (CompileException expected) {
       return;
     }
     throw new AssertionError("Expected syntax error for: " + source);

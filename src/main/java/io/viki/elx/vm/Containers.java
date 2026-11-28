@@ -1,7 +1,7 @@
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
-import io.viki.elx.lib.Span;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.Memory;
 import io.viki.elx.memory.Slot;
@@ -21,8 +21,8 @@ final class Containers implements ContOp {
     this.memory = vm.memory();
   }
 
-  private long container(Span span, int index, Type expected) {
-    if (Slots.vm(span) != vm) {
+  private long container(ValueSpan span, int index, Type expected) {
+    if (CallFrame.vm(span) != vm) {
       throw new IllegalArgumentException("Container belongs to another VM");
     }
     if (span.type(index) != expected) {
@@ -31,103 +31,103 @@ final class Containers implements ContOp {
     return span.bits(index);
   }
 
-  private void same(Span span) {
-    if (Slots.vm(span) != vm) {
-      throw new IllegalArgumentException("Span belongs to another VM");
+  private void same(ValueSpan span) {
+    if (CallFrame.vm(span) != vm) {
+      throw new IllegalArgumentException("ValueSpan belongs to another VM");
     }
   }
 
   @Override
-  public void newList(Span out, int index, int capacity) {
+  public void newList(ValueSpan out, int index, int capacity) {
     same(out);
     out.set(index, Type.LIST, vm.heap().allocate(ElxHeap.Layout.LIST, capacity));
   }
 
   @Override
-  public void newTable(Span out, int index, int capacity) {
+  public void newTable(ValueSpan out, int index, int capacity) {
     same(out);
     out.set(index, Type.TABLE, vm.heap().allocate(ElxHeap.Layout.TABLE, capacity));
   }
 
   @Override
-  public int listSize(Span values, int index) {
+  public int listSize(ValueSpan values, int index) {
     return ElxList.size(memory, container(values, index, Type.LIST));
   }
 
   @Override
-  public void listGet(Span values, int index, int element, Span out, int at) {
+  public void listGet(ValueSpan values, int index, int element, ValueSpan out, int at) {
     same(out);
-    ElxList.get(memory, container(values, index, Type.LIST), element, Slots.address(out, at));
+    ElxList.get(memory, container(values, index, Type.LIST), element, CallFrame.address(out, at));
   }
 
   @Override
-  public void listSet(Span values, int index, int element, Span source, int at) {
+  public void listSet(ValueSpan values, int index, int element, ValueSpan source, int at) {
     same(source);
-    ElxList.set(vm.heap(), container(values, index, Type.LIST), element, Slots.address(source, at));
+    ElxList.set(vm.heap(), container(values, index, Type.LIST), element, CallFrame.address(source, at));
   }
 
   @Override
-  public void listAppend(Span values, int index, Span source, int at) {
+  public void listAppend(ValueSpan values, int index, ValueSpan source, int at) {
     same(source);
-    ElxList.append(vm.heap(), container(values, index, Type.LIST), Slots.address(source, at));
+    ElxList.append(vm.heap(), container(values, index, Type.LIST), CallFrame.address(source, at));
   }
 
   @Override
-  public void listRemove(Span values, int index, int element) {
-    try (Slots.Scope out = vm.borrowSlots(1)) {
-      ElxList.removeAt(vm.heap(), container(values, index, Type.LIST), element, Slots.address(out, 0));
+  public void listRemove(ValueSpan values, int index, int element) {
+    try (ValueSpan out = vm.call(1)) {
+      ElxList.removeAt(vm.heap(), container(values, index, Type.LIST), element, CallFrame.address(out, 0));
     }
   }
 
   @Override
-  public int tableSize(Span values, int index) {
+  public int tableSize(ValueSpan values, int index) {
     return ElxTable.size(memory, container(values, index, Type.TABLE));
   }
 
   @Override
-  public boolean tableGet(Span values, int index, Span keys, int key, Span out, int at) {
+  public boolean tableGet(ValueSpan values, int index, ValueSpan keys, int key, ValueSpan out, int at) {
     same(keys);
     same(out);
     long table = container(values, index, Type.TABLE);
-    long value = ElxTable.own(vm.heap(), table, Slots.address(keys, key));
+    long value = ElxTable.own(vm.heap(), table, CallFrame.address(keys, key));
     if (value == 0) {
       out.setVoid(at);
     } else {
-      Slot.copy(memory, Slots.address(out, at), value, 1);
+      Slot.copy(memory, CallFrame.address(out, at), value, 1);
     }
     return value != 0;
   }
 
   @Override
-  public boolean tableContains(Span values, int index, Span keys, int key) {
+  public boolean tableContains(ValueSpan values, int index, ValueSpan keys, int key) {
     same(keys);
-    return ElxTable.own(vm.heap(), container(values, index, Type.TABLE), Slots.address(keys, key)) != 0;
+    return ElxTable.own(vm.heap(), container(values, index, Type.TABLE), CallFrame.address(keys, key)) != 0;
   }
 
   @Override
-  public void tableSet(Span values, int index, Span keys, int key, Span source, int at) {
+  public void tableSet(ValueSpan values, int index, ValueSpan keys, int key, ValueSpan source, int at) {
     same(keys);
     same(source);
-    ElxTable.set(vm.heap(), container(values, index, Type.TABLE), Slots.address(keys, key), Slots.address(source, at));
+    ElxTable.set(vm.heap(), container(values, index, Type.TABLE), CallFrame.address(keys, key), CallFrame.address(source, at));
   }
 
   @Override
-  public boolean tableRemove(Span values, int index, Span keys, int key) {
+  public boolean tableRemove(ValueSpan values, int index, ValueSpan keys, int key) {
     same(keys);
-    return ElxTable.remove(memory, container(values, index, Type.TABLE), Slots.address(keys, key));
+    return ElxTable.remove(memory, container(values, index, Type.TABLE), CallFrame.address(keys, key));
   }
 
   @Override
-  public void tableClear(Span values, int index) {
+  public void tableClear(ValueSpan values, int index) {
     long table = container(values, index, Type.TABLE);
-    try (Slots.Scope key = vm.borrowSlots(1)) {
+    try (ValueSpan key = vm.call(1)) {
       while (ElxTable.size(memory, table) > 0) {
         long data = ElxTable.data(memory, table);
         for (int i = 0, n = ElxTable.capacity(memory, table); i < n; i++) {
           long at = Slot.address(data, i * 2);
           if (Slot.type(memory, at) != Type.INVALID) {
-            Slot.copy(memory, Slots.address(key, 0), at, 1);
-            ElxTable.remove(memory, table, Slots.address(key, 0));
+            Slot.copy(memory, CallFrame.address(key, 0), at, 1);
+            ElxTable.remove(memory, table, CallFrame.address(key, 0));
             break;
           }
         }
@@ -136,7 +136,7 @@ final class Containers implements ContOp {
   }
 
   @Override
-  public TableCursor tableCursor(Span values, int index) {
+  public TableCursor tableCursor(ValueSpan values, int index) {
     long table = container(values, index, Type.TABLE);
     return new Cursor(table);
   }
@@ -185,21 +185,21 @@ final class Containers implements ContOp {
     }
 
     @Override
-    public void key(Span out, int index) {
+    public void key(ValueSpan out, int index) {
       same(out);
-      Slot.copy(memory, Slots.address(out, index), at(), 1);
+      Slot.copy(memory, CallFrame.address(out, index), at(), 1);
     }
 
     @Override
-    public void value(Span out, int index) {
+    public void value(ValueSpan out, int index) {
       same(out);
-      Slot.copy(memory, Slots.address(out, index), at() + Slot.SIZE, 1);
+      Slot.copy(memory, CallFrame.address(out, index), at() + Slot.SIZE, 1);
     }
 
     @Override
-    public void setValue(Span source, int index) {
+    public void setValue(ValueSpan source, int index) {
       same(source);
-      ElxTable.set(vm.heap(), table, at(), Slots.address(source, index));
+      ElxTable.set(vm.heap(), table, at(), CallFrame.address(source, index));
     }
 
     @Override

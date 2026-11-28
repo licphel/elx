@@ -31,6 +31,9 @@ package io.viki.elx.memory;
  * thread-confined and become unusable after {@link #close()}.
  */
 abstract class AbstractMemory implements Memory {
+  /**
+   * Current byte capacity available to checked load/store operations.
+   */
   protected int capacity;
   private boolean open = true;
 
@@ -58,7 +61,11 @@ abstract class AbstractMemory implements Memory {
   protected abstract void dispose();
 
   @Override
-  /** @return current byte capacity */
+  /**
+   * Returns the byte range available in this backend.
+   *
+   * @return current byte capacity
+   */
   public final long capacity() {
     return capacity;
   }
@@ -83,7 +90,11 @@ abstract class AbstractMemory implements Memory {
   }
 
   @Override
-  /** @return whether the backend has not been closed */
+  /**
+   * Reports whether this backend remains open for checked memory operations.
+   *
+   * @return true until close
+   */
   public final boolean isOpen() {
     return open;
   }

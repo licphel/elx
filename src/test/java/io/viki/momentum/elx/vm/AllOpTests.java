@@ -1,6 +1,8 @@
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.lib.ValueSpan;
+
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Op;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.compile.Compiler;
@@ -15,7 +17,7 @@ final class AllOpTests {
   private AllOpTests() {}
   static int checks(){return checks;}
   static void run(VM vm,ElxHeap heap,ExtHeap host) {
-    try(Slots.Scope values=vm.borrowSlots(4);Slots.Scope key=vm.borrowSlots(2)) {
+    try(ValueSpan values=vm.call(4);ValueSpan key=vm.call(2)) {
       ContOp containers=vm.containers();
       containers.newTable(values,0,0);containers.newList(values,1,0);
       for(int i=0;i<1000;i++) {
@@ -58,8 +60,8 @@ final class AllOpTests {
       "local n=[0];local function f(x) {n[0]+=x;return n[0]};return f(1)+f(1)"
     };
     for(String source:scripts){vm.execute(compiler.compile(source));eq(Slot.bits(vm.memory(),vm.results()),3);}
-    SimpleLibrary library=new SimpleLibrary().function("host",call->{
-      Span out=call.scratch(1);call.operations().binary(Op.ADD,call,0,call,1,out,0);
+    SymbolTable library=new SymbolTable().function("host",call->{
+      ValueSpan out=call.scratch(1);call.operations().binary(Op.ADD,call,0,call,1,out,0);
       call.rvalue(out,0);
     });
     vm.execute(compiler.compile("local t={};setmetatable(t,{['add']=function(a,b) {require('gc').collect();return b*3}});return host(t,7)",library));

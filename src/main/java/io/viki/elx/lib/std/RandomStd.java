@@ -1,7 +1,7 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 
 import java.util.Random;
@@ -11,9 +11,16 @@ public final class RandomStd {
   private RandomStd() {
   }
 
-  public static Library create(VM vm) {
+  /**
+   * Builds the internal native definitions for a new module-local random generator and seed control.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
     Random random = new Random();
-    SimpleLibrary library = new SimpleLibrary();
+    SymbolTable library = new SymbolTable();
     library.function("seed", args -> {
       args.arity(1);
       random.setSeed(args.i(0));

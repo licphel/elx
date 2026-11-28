@@ -9,10 +9,10 @@ import io.viki.elx.lib.Symbol;
 import io.viki.elx.memory.*;
 import io.viki.elx.value.ElxTable;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.DynamicLibrary;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.LinkedLibrary;
 import io.viki.elx.vm.VM;
 import org.jspecify.annotations.Nullable;
 
@@ -145,7 +145,7 @@ public final class AdvancedTests {
       ProtoCheck(vm);
       library(vm,heap,host);
       String[] invalid={"return (1,2)*2","return ++1","local x=1; return x++++","return 1--","return (*1)"};
-      for(String source:invalid)failure(SyntaxException.class,()->COMPILER.compile(source));
+      for(String source:invalid)failure(CompileException.class,()->COMPILER.compile(source));
       String[] runtime={"return [1][1]","local p=[1,2];return p[2]","local t={}; return t()","setmetatable([], {})","setmetatable({}, {get=2})","local t={};setmetatable(t,{['eq']=function(a,b) {return 1 }});return t=={}","local t={};setmetatable(t,{get=function(self,k) {return self[k] }});return t.x"};
       for(String source:runtime){vm.budget(2000);failure(RuntimeException.class,()->vm.execute(COMPILER.compile(source)));check(regs.depth()==0);}
       vm.budget(100000000);expect(vm,"return 42",42);
@@ -158,7 +158,7 @@ public final class AdvancedTests {
     vm.execute(list);check(Slot.bits(vm.memory(),vm.results())==501500);scripts++;
   }
   private static void library(VM vm,ElxHeap heap,Host host){
-    SimpleLibrary library=new SimpleLibrary();
+    SymbolTable library=new SymbolTable();
     library.function("twice",COMPILER.compileFunction("function(x) { return x*2 }"));
     library.function("print",a->{for(int i=0;i<a.size();i++) host.printed.append(a.operations().format(a,i));});
     library.function("gc",a->{vm.requestGc(true);});
@@ -168,7 +168,7 @@ public final class AdvancedTests {
       a.containers().tableSet(table,0,pair,0,pair,1);a.rvalue(table,0);
     });
     library.constant("seed",Type.LONG,7);
-    DynamicLibrary loaded=vm.link(library);
+    LinkedLibrary loaded=vm.link(library);
     Symbol symbol= Objects.requireNonNull(library.resolve("twice"));
     host.twice=Slot.bits(vm.memory(),loaded.entry(symbol.index()));
     Prototype image=COMPILER.compile("local io=require('io');print(io.twice(seed));return twice(4)",library);

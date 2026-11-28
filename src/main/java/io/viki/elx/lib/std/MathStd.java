@@ -1,8 +1,8 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.Type;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 
 /**
@@ -22,8 +22,8 @@ public final class MathStd {
    * @param vm owning VM
    * @return frozen module library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     StdUtil.unaryDouble(library, "abs", Math::abs);
     StdUtil.unaryDouble(library, "sqrt", Math::sqrt);
     StdUtil.unaryDouble(library, "floor", Math::floor);

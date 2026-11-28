@@ -22,15 +22,15 @@
  * SOFTWARE.
  */
 
-package io.viki.elx.lex;
+package io.viki.elx.api;
 
-import io.viki.elx.SyntaxException;
+import io.viki.elx.lex.NumericLiteral;
 
 /**
  * Thread-confined source scanner. It skips comments and continuation escapes,
  * emits separators for statement boundaries, and produces source spans without
- * decoding literal values. {@link Lexer} performs numeric and string decoding
- * after tokenization.
+ * decoding literal values. A copy preserves the current source position and comment state,
+ * allowing editor tools to look ahead without consuming the original scanner.
  */
 public final class Tokenizer {
   private final String source;
@@ -59,12 +59,20 @@ public final class Tokenizer {
     this.preserveNewlines = preserveNewlines;
   }
 
-  Tokenizer(String source, Token.Span start) {
-    this.source = source;
-    preserveNewlines = false;
-    position = start.start();
-    line = start.line();
-    column = start.column();
+  /**
+   * Copies a scanner at its next unread character, including line and comment state.
+   * Both scanners can subsequently advance independently on their respective threads.
+   * Copy only while the source scanner is idle; construction takes constant time.
+   *
+   * @param other scanner whose current state is copied
+   */
+  public Tokenizer(Tokenizer other) {
+    source = other.source;
+    preserveNewlines = other.preserveNewlines;
+    inBlockComment = other.inBlockComment;
+    position = other.position;
+    line = other.line;
+    column = other.column;
   }
 
   private static boolean identifierStart(char c) {
@@ -81,7 +89,7 @@ public final class Tokenizer {
    * so the parser can distinguish statement termination.
    *
    * @return next token span, including {@link Token#EOF} at end of input
-   * @throws SyntaxException for malformed literals, strings, comments, or characters
+   * @throws CompileException for malformed literals, strings, comments, or characters
    */
   public Token.Span next() {
     skip();
@@ -102,7 +110,7 @@ public final class Tokenizer {
       try {
         number = NumericLiteral.scan(source, position);
       } catch (IllegalArgumentException error) {
-        throw new SyntaxException(error.getMessage(), span(Token.ERROR, start, startLine, startColumn));
+        throw new CompileException(error.getMessage(), span(Token.ERROR, start, startLine, startColumn));
       }
       while (position < number.end()) {
         advance();
@@ -119,17 +127,17 @@ public final class Tokenizer {
           break;
         }
         if (value == '\n' || value == '\r') {
-          throw new SyntaxException("Unescaped newline in string", span(Token.ERROR, start, startLine, startColumn));
+          throw new CompileException("Unescaped newline in string", span(Token.ERROR, start, startLine, startColumn));
         }
         if (value == '\\' && position < source.length()) {
           char escaped = advance();
           if (escaped == '\n' || escaped == '\r') {
-            throw new SyntaxException("Unescaped newline in string", span(Token.ERROR, start, startLine, startColumn));
+            throw new CompileException("Unescaped newline in string", span(Token.ERROR, start, startLine, startColumn));
           }
         }
       }
       if (!closed) {
-        throw new SyntaxException("Unterminated string", span(Token.ERROR, start, startLine, startColumn));
+        throw new CompileException("Unterminated string", span(Token.ERROR, start, startLine, startColumn));
       }
       return span(Token.STRING, start, startLine, startColumn);
     }
@@ -143,7 +151,7 @@ public final class Tokenizer {
     Token kind = Token.matchFixed(source, position);
     if (kind == Token.NONE) {
       advance();
-      throw new SyntaxException("Unexpected character '" + c + "'", span(Token.ERROR, start, startLine, startColumn));
+      throw new CompileException("Unexpected character '" + c + "'", span(Token.ERROR, start, startLine, startColumn));
     }
     for (int i = 0; i < kind.spelling().length(); i++) {
       advance();
@@ -169,7 +177,7 @@ public final class Tokenizer {
           continue;
         }
         if (position == source.length()) {
-          throw new SyntaxException("Unterminated block comment", span(Token.ERROR, position, line, column));
+          throw new CompileException("Unterminated block comment", span(Token.ERROR, position, line, column));
         }
         return;
       }
@@ -196,7 +204,7 @@ public final class Tokenizer {
           advance();
         }
         if (position == source.length()) {
-          throw new SyntaxException("Unterminated block comment", span(Token.ERROR, start, startLine, startColumn));
+          throw new CompileException("Unterminated block comment", span(Token.ERROR, start, startLine, startColumn));
         }
         advance();
         advance();

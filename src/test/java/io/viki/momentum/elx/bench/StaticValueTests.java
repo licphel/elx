@@ -1,6 +1,6 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.bench.Bench;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.Memory;

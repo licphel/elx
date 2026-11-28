@@ -1,11 +1,11 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Optimization;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.ModuleResolver;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SourceResolver;
 import io.viki.elx.memory.PinMode;
 import io.viki.elx.memory.Slot;
 import io.viki.elx.vm.ScriptTrace;
@@ -20,7 +20,7 @@ public final class CapabilitiesTests {
   private static final Compiler COMPILER=new Compiler();
   private static int checks;
   private static Optimization level;
-  private static Prototype compile(String source) { return COMPILER.compile(source,Library.EMPTY,level); }
+  private static Prototype compile(String source) { return COMPILER.compile(source,SymbolLibrary.EMPTY,level); }
   private CapabilitiesTests() {}
   public static void main(String[] args) throws IOException { run(); }
   public static void run() throws IOException {
@@ -66,8 +66,8 @@ public final class CapabilitiesTests {
         expect(r,"local p=&persistent;*p=20;return persistent",20);
         AtomicInteger loads=new AtomicInteger();
         r.vm.modules().addHandler(name->{
-          if(name.equals("test:cached")){loads.incrementAndGet();return new ModuleResolver.Source(name,"return {value=42}");}
-          if(name.equals("test:cycle"))return new ModuleResolver.Source(name,"return require('test:cycle')");
+          if(name.equals("test:cached")){loads.incrementAndGet();return new SourceResolver.Source(name,"return {value=42}");}
+          if(name.equals("test:cycle"))return new SourceResolver.Source(name,"return require('test:cycle')");
           return null;
         });
         expect(r,"local a=require('test:cached');local b=require('test:cached');return a.value,referenceequal(a,b)",42,1);
@@ -99,7 +99,7 @@ public final class CapabilitiesTests {
         benchmark(r,GcPressureBench.CODE,300,GcPressureBench.javaRun(300));
         r.collect();check(r.heap.liveCount()<live+200,"garbage retained without bound");
         try {
-          r.vm.execute(COMPILER.compile("broken.elx","local function bad() {\n local z=0\n return 1/z\n}\nreturn bad()",Library.EMPTY,level));
+          r.vm.execute(COMPILER.compile("broken.elx","local function bad() {\n local z=0\n return 1/z\n}\nreturn bad()",SymbolLibrary.EMPTY,level));
           throw new AssertionError("Expected arithmetic failure");
         } catch(ArithmeticException error) {
           boolean found=false;
@@ -127,7 +127,7 @@ public final class CapabilitiesTests {
     AtomicInteger loads=new AtomicInteger();
     r.vm.modules().addHandler(name -> {
       if(!name.equals("test:hot"))return null;
-      loads.incrementAndGet();return new ModuleResolver.Source(name,"return {value=17}");
+      loads.incrementAndGet();return new SourceResolver.Source(name,"return {value=17}");
     });
     long result=r.heap.arena().allocate(Slot.SIZE);
     try {

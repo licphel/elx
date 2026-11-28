@@ -1,9 +1,9 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.Type;
-import io.viki.elx.lib.Call;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.vm.VM;
 import org.jspecify.annotations.Nullable;
 
@@ -15,14 +15,21 @@ public final class FmtStd {
   private FmtStd() {
   }
 
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  /**
+   * Builds the internal native definitions for locale-independent formatting and VM output.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("format", args -> args.rs(format(args)));
     library.function("printf", args -> vm.output().accept(format(args)));
     return library.freeze();
   }
 
-  private static String format(Call args) {
+  private static String format(NativeCall args) {
     if (args.size() == 0) {
       throw new IllegalArgumentException("fmt.format expects a format string");
     }

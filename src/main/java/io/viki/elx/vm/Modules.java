@@ -24,11 +24,11 @@
 
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.ModuleResolver;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SourceResolver;
 import io.viki.elx.lib.std.Std;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.HeapVisitor;
@@ -53,7 +53,7 @@ public final class Modules implements AutoCloseable {
   private final VM vm;
   private final Map<String, Loaded> loaded = new HashMap<>();
   private final Set<String> loading = new LinkedHashSet<>();
-  private final List<ModuleResolver> resolvers = new ArrayList<>();
+  private final List<SourceResolver> resolvers = new ArrayList<>();
   // One rooted name avoids repeated UTF-8 export for a hot require call without retaining every temporary name.
   private long lastName, lastModule;
   private Path directory = Path.of(".");
@@ -78,7 +78,7 @@ public final class Modules implements AutoCloseable {
    * @param resolver resolver to retain until removed by {@link #close()}
    * @throws NullPointerException if {@code resolver} is null
    */
-  public void addHandler(ModuleResolver resolver) {
+  public void addHandler(SourceResolver resolver) {
     resolvers.add(resolver);
   }
 
@@ -126,9 +126,9 @@ public final class Modules implements AutoCloseable {
     long cell = vm.heap().allocate(ElxHeap.Layout.VALUES, 1);
     vm.heap().retain(cell);
     try {
-      ModuleResolver.Source source = source(name);
-      Library nativeLibrary = Std.create(name, vm);
-      Library symbols = nativeLibrary == null ? source.library() : nativeLibrary;
+      SourceResolver.Source source = source(name);
+      SymbolLibrary nativeLibrary = Std.create(name, vm);
+      SymbolLibrary symbols = nativeLibrary == null ? source.library() : nativeLibrary;
       Prototype image = new Compiler().compile(source.name(), source.text(), symbols, vm.optimization());
       try {
         int count = vm.execute(image);
@@ -152,13 +152,13 @@ public final class Modules implements AutoCloseable {
     }
   }
 
-  private ModuleResolver.Source source(String name) {
-    ModuleResolver.Source builtin = builtinSource(name);
+  private SourceResolver.Source source(String name) {
+    SourceResolver.Source builtin = builtinSource(name);
     if (builtin != null) {
       return builtin;
     }
-    for (ModuleResolver resolver : resolvers) {
-      ModuleResolver.Source source = resolver.resolve(name);
+    for (SourceResolver resolver : resolvers) {
+      SourceResolver.Source source = resolver.resolve(name);
       if (source != null) {
         return source;
       }
@@ -167,12 +167,12 @@ public final class Modules implements AutoCloseable {
     Path path = directory.resolve(name).normalize();
     try {
       if (Files.exists(path)) {
-        return new ModuleResolver.Source(path.toString(), Files.readString(path));
+        return new SourceResolver.Source(path.toString(), Files.readString(path));
       }
       String resource = "/elx/" + (name);
       try (var input = Modules.class.getResourceAsStream(resource)) {
         if (input != null) {
-          return new ModuleResolver.Source(resource, new String(input.readAllBytes(), StandardCharsets.UTF_8));
+          return new SourceResolver.Source(resource, new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
       }
       throw new IOException("No module file or bundled resource at " + path + " / " + resource);
@@ -240,20 +240,20 @@ public final class Modules implements AutoCloseable {
    * @param name requested module name
    * @return source description, or {@code null} when no packaged script exists
    */
-  private ModuleResolver.@Nullable Source builtinSource(String name) {
+  private SourceResolver.@Nullable Source builtinSource(String name) {
     String path = "/std/" + name.replace('.', '/') + ".elx";
     try (InputStream stream = Modules.class.getResourceAsStream(path)) {
       if (stream == null) {
         return null;
       }
       String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-      return new ModuleResolver.Source(path, text);
+      return new SourceResolver.Source(path, text);
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to read built-in module " + path, e);
     }
   }
 
-  private record Loaded(long value, Prototype image, @Nullable Library nativeLibrary) {
+  private record Loaded(long value, Prototype image, @Nullable SymbolLibrary nativeLibrary) {
     private void unload(VM vm) {
       vm.unload(image);
       if (nativeLibrary != null) {

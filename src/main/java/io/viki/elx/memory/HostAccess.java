@@ -24,8 +24,8 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.lib.Call;
-import io.viki.elx.value.Metamethod;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.api.Metamethod;
 
 /**
  * Script-facing access contract for one imported Java object.
@@ -37,13 +37,13 @@ import io.viki.elx.value.Metamethod;
  * to control external handle storage or provide a different dispatch system.</p>
  *
  * <p>Implementations are thread-confined to the context invoking them. The
- * {@link Call} view is borrowed for the current operation and must not be retained.</p>
+ * {@link NativeCall} view is borrowed for the current operation and must not be retained.</p>
  */
 public interface HostAccess {
   /**
    * Handles one ELX metamethod. The default is intentionally empty, allowing
    * an object to expose only the operations it needs. Result-producing hooks
-   * append values through the supplied {@link Call} view.
+   * append values through the supplied {@link NativeCall} view.
    *
    * <p>GET receives self/key, SET receives self/key/value, and CALL receives
    * self followed by explicit arguments. Unary hooks receive their operand;
@@ -56,7 +56,7 @@ public interface HostAccess {
    * @param method metamethod being requested
    * @param args   borrowed arguments and result window
    */
-  default void elx_handle(Metamethod method, Call args) {
+  default void elx_handle(Metamethod method, NativeCall args) {
   }
 
   /**

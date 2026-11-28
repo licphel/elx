@@ -31,7 +31,7 @@ import io.viki.elx.memory.Slot;
 import java.util.Objects;
 
 /**
- * Runtime-owned linked image: consecutive export Slots, function headers, constant
+ * Runtime-owned linked image: consecutive export CallFrame, function headers, constant
  * pools, instruction words and UTF-8 data in one managed allocation. Dependencies
  * reference already loaded images. Native implementations reside in the associated
  * external heap. Borrowed from its VM; after unload it needs an explicit heap pin
@@ -52,7 +52,7 @@ import java.util.Objects;
  * @param address     base address of the linked image
  * @param bytes       allocation size in bytes
  */
-public record DynamicLibrary(Library definitions, Memory memory, ExtHeap external, long address, int bytes) {
+public record LinkedLibrary(SymbolLibrary definitions, Memory memory, ExtHeap external, long address, int bytes) {
   /**
    * Returns the slot address for an exported definition.
    *

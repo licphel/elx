@@ -24,39 +24,28 @@
 
 package io.viki.elx.lib;
 
-import org.jspecify.annotations.Nullable;
+import io.viki.elx.memory.HeapVisitor;
 
 /**
- * Host extension point that resolves a module name into source text and its
- * compile-time library. Resolution happens when the VM loads a module; the
- * resolver may return {@code null} to indicate that the name is unknown.
+ * Thread-confined host callback invoked by the VM's external-call bridge.
+ * {@link NativeCall} is borrowed only for the duration of {@link #invoke(NativeCall)} and
+ * must not be retained; implementations that capture ELX pointers should expose
+ * them through {@link #trace(HeapVisitor)} so the VM can keep them alive.
  */
 @FunctionalInterface
-public interface ModuleResolver {
+public interface NativeFunction {
   /**
-   * Resolves one module name.
+   * Executes the host operation for one borrowed argument/result window.
    *
-   * @param name requested module name
-   * @return source description, or {@code null} when unresolved
+   * @param args borrowed call context and result writer
    */
-  @Nullable Source resolve(String name);
+  void invoke(NativeCall args);
 
   /**
-   * Source text and library definitions returned by a module resolver.
+   * Visits ELX pointers retained by this callback.
    *
-   * @param name    module name used in diagnostics
-   * @param text    module source text
-   * @param library the parent library
+   * @param visitor visitor receiving retained heap roots
    */
-  record Source(String name, String text, Library library) {
-    /**
-     * Creates a source description using an empty compile-time library.
-     *
-     * @param name module name used in diagnostics
-     * @param text module source text
-     */
-    public Source(String name, String text) {
-      this(name, text, Library.EMPTY);
-    }
+  default void trace(HeapVisitor visitor) {
   }
 }

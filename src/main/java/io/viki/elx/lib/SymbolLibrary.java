@@ -32,8 +32,11 @@ import org.jspecify.annotations.Nullable;
  * table and does not perform string lookups on the hot path. Implementations are
  * mutable while being assembled and become shareable after {@link #freeze()}.
  */
-public interface Library {
-  Library EMPTY = new SimpleLibrary().freeze();
+public interface SymbolLibrary {
+  /**
+   * Immutable empty compile-time symbol environment, safe to share between compilations.
+   */
+  SymbolLibrary EMPTY = new SymbolTable().freeze();
 
   /**
    * Resolves a source name to a library symbol.
@@ -71,5 +74,5 @@ public interface Library {
    *
    * @return immutable/frozen view, usually this instance
    */
-  Library freeze();
+  SymbolLibrary freeze();
 }

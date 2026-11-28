@@ -1,6 +1,6 @@
 package io.viki.elx.lib;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.value.ContOp;
 import io.viki.elx.value.ValueOperations;
 import org.jspecify.annotations.Nullable;
@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * scope roots its values and keeps them valid across nested script calls.
  * Retain values beyond that scope only through a Pin.
  */
-public interface Span {
+public interface ValueSpan extends AutoCloseable {
   /**
    * Returns the number of addressable slots in this borrowed view.
    *
@@ -140,7 +140,7 @@ public interface Span {
    * @param sourceIndex source slot index
    * @throws IllegalArgumentException if the spans belong to different VMs
    */
-  void copy(int index, Span source, int sourceIndex);
+  void copy(int index, ValueSpan source, int sourceIndex);
 
   /**
    * Writes the missing-value sentinel.
@@ -229,4 +229,7 @@ public interface Span {
   default void setBoolean(int index, boolean value) {
     set(index, Type.BOOL, value ? 1 : 0);
   }
+
+  @Override
+  void close();
 }

@@ -24,7 +24,7 @@
 
 package io.viki.elx.lib;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Prototype;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.jspecify.annotations.Nullable;
@@ -35,7 +35,7 @@ import java.util.ArrayList;
  * Mutable, thread-confined definition table. Linkage freezes it; frozen instances
  * can be shared by independent runtimes, each assigning its own addresses once.
  */
-public final class SimpleLibrary implements Library {
+public final class SymbolTable implements SymbolLibrary {
   private final Object2ObjectOpenHashMap<String, Symbol> symbols = new Object2ObjectOpenHashMap<>();
   private final ArrayList<LibraryEntry> entries = new ArrayList<>();
   private final ArrayList<String> names = new ArrayList<>();
@@ -50,9 +50,9 @@ public final class SimpleLibrary implements Library {
    * @throws IllegalStateException    if the table was frozen
    * @throws IllegalArgumentException if the name is empty or already defined
    */
-  public SimpleLibrary define(String name, LibraryEntry entry) {
+  public SymbolTable define(String name, LibraryEntry entry) {
     if (frozen) {
-      throw new IllegalStateException("Library has been frozen by its loader");
+      throw new IllegalStateException("SymbolLibrary has been frozen by its loader");
     }
     if (name.isEmpty() || symbols.containsKey(name)) {
       throw new IllegalArgumentException("Empty or duplicate library symbol: " + name);
@@ -71,7 +71,7 @@ public final class SimpleLibrary implements Library {
    * @param code function prototype
    * @return this library
    */
-  public SimpleLibrary function(String name, Prototype code) {
+  public SymbolTable function(String name, Prototype code) {
     return define(name, new LE_Function(code));
   }
 
@@ -82,7 +82,7 @@ public final class SimpleLibrary implements Library {
    * @param function host implementation
    * @return this library
    */
-  public SimpleLibrary function(String name, HostFunction function) {
+  public SymbolTable function(String name, NativeFunction function) {
     return define(name, new LE_ExtObject(function));
   }
 
@@ -94,7 +94,7 @@ public final class SimpleLibrary implements Library {
    * @param bits encoded value bits
    * @return this library
    */
-  public SimpleLibrary constant(String name, Type type, long bits) {
+  public SymbolTable constant(String name, Type type, long bits) {
     return define(name, new LE_Bits(type, bits));
   }
 
@@ -105,7 +105,7 @@ public final class SimpleLibrary implements Library {
    * @param value text value
    * @return this library
    */
-  public SimpleLibrary text(String name, String value) {
+  public SymbolTable text(String name, String value) {
     return define(name, new LE_String(value));
   }
 
@@ -131,7 +131,7 @@ public final class SimpleLibrary implements Library {
   }
 
   @Override
-  public SimpleLibrary freeze() {
+  public SymbolTable freeze() {
     frozen = true;
     return this;
   }

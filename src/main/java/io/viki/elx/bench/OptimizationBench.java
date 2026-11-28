@@ -27,7 +27,7 @@ package io.viki.elx.bench;
 import io.viki.elx.asm.Optimizer;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 
 import java.util.Locale;
@@ -59,7 +59,7 @@ final class OptimizationBench {
 
   public static void main(String[] args) {
     try {
-      Prototype raw = new Compiler().compileRaw("optimization-bench", CODE.replace("$N", Integer.toString(ITERATIONS)), Library.EMPTY);
+      Prototype raw = new Compiler().compileRaw("optimization-bench", CODE.replace("$N", Integer.toString(ITERATIONS)), SymbolLibrary.EMPTY);
       measure("raw", raw);
       measure("O1", Optimizer.optimize(raw));
     } catch (Exception e) {

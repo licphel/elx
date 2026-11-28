@@ -24,7 +24,7 @@
 
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.lib.*;
 import io.viki.elx.memory.*;
@@ -47,7 +47,7 @@ final class Linker implements AutoCloseable {
   private final ExtHeap external;
   private final Memory memory;
   private final Reference2IntOpenHashMap<Prototype> ids = new Reference2IntOpenHashMap<>();
-  private final Reference2ObjectOpenHashMap<Library, DynamicLibrary> libraries = new Reference2ObjectOpenHashMap<>();
+  private final Reference2ObjectOpenHashMap<SymbolLibrary, LinkedLibrary> libraries = new Reference2ObjectOpenHashMap<>();
   private final Set<Prototype> roots = Collections.newSetFromMap(new IdentityHashMap<>());
   private @Nullable Prototype[] images = new Prototype[16];
   private long[] functions = new long[16], constants = new long[16], codes = new long[16];
@@ -158,8 +158,8 @@ final class Linker implements AutoCloseable {
    * @return VM-local export table
    */
   @SuppressWarnings("all")
-  DynamicLibrary link(Library library) {
-    DynamicLibrary known = libraries.getOrDefault(library, null);
+  LinkedLibrary link(SymbolLibrary library) {
+    LinkedLibrary known = libraries.getOrDefault(library, null);
     if (known != null) {
       return known;
     }
@@ -186,7 +186,7 @@ final class Linker implements AutoCloseable {
     }
   }
 
-  private void pack(@Nullable Library library, List<Prototype> pending) {
+  private void pack(@Nullable SymbolLibrary library, List<Prototype> pending) {
     int exports = library == null ? 0 : library.size(), slots = exports, words = 0, textBytes = 0;
     for (Prototype image : pending) {
       slots = Math.addExact(slots, HEADER_SLOTS + Math.max(1, image.constantCount()));
@@ -211,7 +211,7 @@ final class Linker implements AutoCloseable {
     int raw = Math.addExact(Math.multiplyExact(words, Integer.BYTES), textBytes);
     long base = heap.allocateImage(slots, raw), position = Slot.address(base, exports), codeAt = Slot.address(base, slots), textAt = codeAt + (long) words * Integer.BYTES;
     if (library != null) {
-      libraries.put(library, new DynamicLibrary(library, memory, external, base, Math.addExact(slots * Slot.SIZE, raw)));
+      libraries.put(library, new LinkedLibrary(library, memory, external, base, Math.addExact(slots * Slot.SIZE, raw)));
     }
     // Publish every script header before resolving any symbol, allowing dependency cycles during linkage.
     for (Prototype image : pending) {
@@ -267,7 +267,7 @@ final class Linker implements AutoCloseable {
         long out = Slot.address(pool, i);
         Symbol symbol = image.constantSymbol(i);
         if (symbol != null) {
-          DynamicLibrary module = link(symbol.library());
+          LinkedLibrary module = link(symbol.library());
           Slot.copy(memory, out, module.entry(symbol.index()), 1);
           continue;
         }
@@ -300,7 +300,7 @@ final class Linker implements AutoCloseable {
     for (Prototype image : roots) {
       visitor.visit(Type.FUNCTION, functions[ids.getInt(image)]);
     }
-    for (DynamicLibrary library : libraries.values()) {
+    for (LinkedLibrary library : libraries.values()) {
       visitor.visit(Type.PTR, library.address());
     }
   }
@@ -319,7 +319,7 @@ final class Linker implements AutoCloseable {
    *
    * @param library library to unroot
    */
-  void unload(Library library) {
+  void unload(SymbolLibrary library) {
     libraries.remove(library);
   }
 

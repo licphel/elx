@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal parser cursors, literal decoding, and macro token handling.
+ * Mutable cursors belong to one compilation.
+ * Public source spans and standalone scanning are provided by api.Token and api.Tokenizer.
+ */
 @NullMarked
 package io.viki.elx.lex;
 

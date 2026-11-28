@@ -1,9 +1,9 @@
 package io.viki.elx.value;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.asm.Op;
-import io.viki.elx.lib.Span;
+import io.viki.elx.lib.ValueSpan;
 
 /**
  * VM-owned language semantics shared by bytecode and host libraries.
@@ -28,7 +28,7 @@ public interface ValueOperations {
    * @param destinationIndex destination slot index
    * @throws IllegalArgumentException if the operation is not unary or the value is invalid
    */
-  void unary(Op operation, Span source, int index, Span destination, int destinationIndex);
+  void unary(Op operation, ValueSpan source, int index, ValueSpan destination, int destinationIndex);
 
   /**
    * Applies one binary language operation to two value slots.
@@ -42,7 +42,7 @@ public interface ValueOperations {
    * @param destinationIndex destination slot index
    * @throws IllegalArgumentException if the operation is not binary or the values are invalid
    */
-  void binary(Op operation, Span left, int leftIndex, Span right, int rightIndex, Span destination, int destinationIndex);
+  void binary(Op operation, ValueSpan left, int leftIndex, ValueSpan right, int rightIndex, ValueSpan destination, int destinationIndex);
 
   /**
    * Tests two values using the same relation semantics as bytecode comparison.
@@ -54,7 +54,7 @@ public interface ValueOperations {
    * @param rightIndex right operand slot index
    * @return whether the relation holds
    */
-  boolean test(Instr.Relation relation, Span left, int leftIndex, Span right, int rightIndex);
+  boolean test(Instr.Relation relation, ValueSpan left, int leftIndex, ValueSpan right, int rightIndex);
 
   /**
    * Reads an indexed value through language GET semantics.
@@ -66,7 +66,7 @@ public interface ValueOperations {
    * @param destination      destination span
    * @param destinationIndex destination slot index
    */
-  void get(Span target, int targetIndex, Span key, int keyIndex, Span destination, int destinationIndex);
+  void get(ValueSpan target, int targetIndex, ValueSpan key, int keyIndex, ValueSpan destination, int destinationIndex);
 
   /**
    * Writes an indexed value through language SET semantics.
@@ -78,7 +78,7 @@ public interface ValueOperations {
    * @param value       source value span
    * @param valueIndex  source slot index
    */
-  void set(Span target, int targetIndex, Span key, int keyIndex, Span value, int valueIndex);
+  void set(ValueSpan target, int targetIndex, ValueSpan key, int keyIndex, ValueSpan value, int valueIndex);
 
   /**
    * Converts a value using explicit ELX conversion rules.
@@ -89,7 +89,7 @@ public interface ValueOperations {
    * @param destination      destination span
    * @param destinationIndex destination slot index
    */
-  void convert(Type targetType, Span source, int sourceIndex, Span destination, int destinationIndex);
+  void convert(Type targetType, ValueSpan source, int sourceIndex, ValueSpan destination, int destinationIndex);
 
   /**
    * Calls a function or a value's CALL hook, filling outputs and clearing unused
@@ -103,7 +103,7 @@ public interface ValueOperations {
    * @return number of values written, from zero through sixteen
    * @throws IllegalArgumentException if any span belongs to another VM
    */
-  int call(Span callable, int callableIndex, Span inputs, Span outputs);
+  int call(ValueSpan callable, int callableIndex, ValueSpan inputs, ValueSpan outputs);
 
   /**
    * Hashes a language value through the semantic HASH operation.
@@ -113,7 +113,7 @@ public interface ValueOperations {
    * @return integer hash value
    * @throws IllegalArgumentException if a HASH hook does not return one integer
    */
-  long hash(Span source, int index);
+  long hash(ValueSpan source, int index);
 
   /**
    * Formats a value recursively, honoring STR and detecting container cycles.
@@ -122,5 +122,5 @@ public interface ValueOperations {
    * @param index  source slot index
    * @return formatted ELX text
    */
-  String format(Span source, int index);
+  String format(ValueSpan source, int index);
 }

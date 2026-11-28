@@ -24,7 +24,7 @@
 
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.lib.LE_Bits;
 import io.viki.elx.lib.LE_String;
 import io.viki.elx.lib.LibraryEntry;

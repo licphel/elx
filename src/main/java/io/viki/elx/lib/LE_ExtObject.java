@@ -25,10 +25,10 @@
 package io.viki.elx.lib;
 
 /**
- * Library entry backed by a host callback. The callback is bound to a VM when
- * the library is linked and receives a borrowed {@link Call} window per call.
+ * SymbolLibrary entry backed by a host callback. The callback is bound to a VM when
+ * the library is linked and receives a borrowed {@link NativeCall} window per call.
  *
  * @param function callback implementation
  */
-public record LE_ExtObject(HostFunction function) implements LibraryEntry {
+public record LE_ExtObject(NativeFunction function) implements LibraryEntry {
 }

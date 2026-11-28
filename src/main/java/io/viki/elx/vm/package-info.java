@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal O1 interpreter, linking, call frames, module cache, and semantic operation dispatch.
+ * Reentrant callbacks share the owning runtime thread and outer instruction budget.
+ * No borrowed frame or raw address belongs in an application-facing signature.
+ */
 @NullMarked
 package io.viki.elx.vm;
 

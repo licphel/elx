@@ -22,7 +22,7 @@
  * SOFTWARE.
  */
 
-package io.viki.elx;
+package io.viki.elx.api;
 
 /**
  * Runtime value categories and the numeric conversion rules shared by the compiler and VM.

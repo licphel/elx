@@ -24,10 +24,14 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.Type;
-import io.viki.elx.value.Metamethod;
+import io.viki.elx.lib.ValueSpan;
+
+import io.viki.elx.api.Type;
+import io.viki.elx.api.VoidValue;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.api.Metamethod;
 import io.viki.elx.vm.HostCalls;
-import io.viki.elx.vm.Slots;
+import io.viki.elx.vm.CallFrame;
 import io.viki.elx.vm.VM;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import org.jspecify.annotations.Nullable;
@@ -41,7 +45,7 @@ import java.util.Arrays;
  * here; they are never encoded as JVM addresses. Implementations supply member
  * access/calls without imposing reflection. Thread-confined; shares internal Memory.
  */
-public class ExtHeap extends ManagedHeap<@Nullable Object> {
+public class ExtHeap extends ManagedHeap {
   private final ElxHeap internal;
   private final Memory memory;
   private final ArrayList<@Nullable Object> objects = new ArrayList<>();
@@ -60,7 +64,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
    *
    * @param internal internal ELX heap whose memory and strings back this heap
    */
-  protected ExtHeap(ElxHeap internal) {
+  public ExtHeap(ElxHeap internal) {
     this.internal = internal;
     this.memory = internal.memory();
   }
@@ -203,7 +207,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
    *                                  result capacity, or the heap is closed
    */
   public final int ncall(long ptr, long memberNamePtr, long args, int argCount, long results, int resultCapacity) {
-    if (argCount < 0 || resultCapacity < 0 || resultCapacity > io.viki.elx.lib.Call.MAX_RESULTS) {
+    if (argCount < 0 || resultCapacity < 0 || resultCapacity > NativeCall.MAX_RESULTS) {
       throw new IllegalArgumentException("Invalid external call window");
     }
     int at = entry(ptr);
@@ -232,10 +236,10 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
   protected void readField(Object target, long memberNamePtr, long result) {
     if (target instanceof HostAccess host) {
       VM machine = machine();
-      try (Slots.Scope args = machine.borrowSlots(2)) {
+      try (ValueSpan args = machine.call(2)) {
         args.set(0, Type.EXTERNAL, add(target));
         args.set(1, Type.STRING, memberNamePtr);
-        int returned = HostCalls.dispatch(machine, host, Metamethod.GET, Slots.address(args, 0), 2, result, 1);
+        int returned = HostCalls.dispatch(machine, host, Metamethod.GET, CallFrame.address(args, 0), 2, result, 1);
         if (returned != 1) {
           throw new IllegalStateException("Host member read must return exactly one value");
         }
@@ -256,11 +260,11 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
   protected void writeField(Object target, long memberNamePtr, long value) {
     if (target instanceof HostAccess host) {
       VM machine = machine();
-      try (Slots.Scope args = machine.borrowSlots(3)) {
+      try (ValueSpan args = machine.call(3)) {
         args.set(0, Type.EXTERNAL, add(target));
         args.set(1, Type.STRING, memberNamePtr);
-        Slot.copy(memory, Slots.address(args, 2), value, 1);
-        HostCalls.dispatch(machine, host, Metamethod.SET, Slots.address(args, 0), 3, 0, 0);
+        Slot.copy(memory, CallFrame.address(args, 2), value, 1);
+        HostCalls.dispatch(machine, host, Metamethod.SET, CallFrame.address(args, 0), 3, 0, 0);
       }
       return;
     }
@@ -284,12 +288,12 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
     if (target instanceof HostAccess host) {
       VM machine = machine();
       // Member access first yields a callable; direct invocation has self only.
-      try (Slots.Scope window = machine.borrowSlots(argCount + 1)) {
+      try (ValueSpan window = machine.call(argCount + 1)) {
         window.set(0, Type.EXTERNAL, add(target));
         if (argCount > 0) {
-          Slot.copy(memory, Slots.address(window, 1), args, argCount);
+          Slot.copy(memory, CallFrame.address(window, 1), args, argCount);
         }
-        return HostCalls.dispatch(machine, host, Metamethod.CALL, Slots.address(window, 0), argCount + 1, results, resultCapacity);
+        return HostCalls.dispatch(machine, host, Metamethod.CALL, CallFrame.address(window, 0), argCount + 1, results, resultCapacity);
       }
     }
     throw new UnsupportedOperationException("Host object does not implement HostAccess: " + target.getClass().getName());
@@ -361,9 +365,9 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
   protected void disposeObject(Object target) {
     if (target instanceof HostAccess host) {
       VM machine = machine();
-      try (Slots.Scope args = machine.borrowSlots(1)) {
+      try (ValueSpan args = machine.call(1)) {
         args.set(0, Type.EXTERNAL, finalizingPointer);
-        HostCalls.dispatch(machine, host, Metamethod.GC, Slots.address(args, 0), 1, 0, 0);
+        HostCalls.dispatch(machine, host, Metamethod.GC, CallFrame.address(args, 0), 1, 0, 0);
       }
     }
   }
@@ -437,8 +441,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
    * @return host object, or the value read from a field handle
    * @throws IllegalStateException if the handle is dead or the heap is closed
    */
-  @Override
-  public @Nullable Object exportJava(long ptr) {
+  public @Nullable Object javaObject(long ptr) {
     int at = entry(ptr);
     if (owners[at] == 0) {
       return object(at);
@@ -456,7 +459,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
    * Converts one slot value to a Java host value at the explicit boundary.
    *
    * <p>{@link Type#NULL} exports directly as Java {@code null}. External handles
-   * export through {@link #exportJava(long)}, which may also read a nullable host
+   * access through {@link #javaObject(long)}, which may also read a nullable host
    * field. A null language value requires no external handle allocation.
    *
    * @param address source slot
@@ -471,7 +474,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
       return bits;
     }
     if (type == Type.VOID) {
-      return io.viki.elx.VoidValue.INSTANCE;
+      return VoidValue.INSTANCE;
     }
     if (type == Type.NULL) {
       return null;
@@ -492,7 +495,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
       return internal.exportString(bits);
     }
     if (type == Type.EXTERNAL) {
-      return exportJava(bits);
+      return javaObject(bits);
     }
     throw new UnsupportedOperationException("Java export of " + type + " is not implemented");
   }
@@ -510,7 +513,7 @@ public class ExtHeap extends ManagedHeap<@Nullable Object> {
    * @throws IllegalStateException if this heap or its internal heap is closed
    */
   public final void importJava(long destination, @Nullable Object value) {
-    if (value == io.viki.elx.VoidValue.INSTANCE) {
+    if (value == VoidValue.INSTANCE) {
       Slot.write(memory, destination, Type.VOID, 0);
     } else if (value == null) {
       Slot.write(memory, destination, Type.NULL, 0);

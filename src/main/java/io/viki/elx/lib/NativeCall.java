@@ -1,6 +1,7 @@
 package io.viki.elx.lib;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
+import io.viki.elx.asm.Prototype;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -9,7 +10,36 @@ import org.jspecify.annotations.Nullable;
  * Empty results differ from returning one null. At most sixteen values may be
  * produced; unused caller capacity does not change the logical result count.
  */
-public interface Call extends Span {
+public interface NativeCall extends ValueSpan {
+  /**
+   * Invokes the current global using this frame's inputs and resets its borrowed result window.
+   * The returned span is invalidated by frame close or another invocation through this frame.
+   *
+   * @param function global callable name
+   * @return borrowed result span with the actual returned count
+   */
+  ValueSpan invoke(String function);
+
+  /**
+   * Executes a compiled image with this frame's input arguments.
+   * Nested execution shares the owning VM's budget and restores the caller's registers.
+   *
+   * @param image compiled image to link or execute
+   * @return borrowed results valid until frame reuse or close
+   */
+  ValueSpan invoke(Prototype image);
+
+  /**
+   * Calls a typed value without exporting its address or boxing arguments.
+   * Language CALL hooks are honored; both spans must belong to the same VM.
+   *
+   * @param callable live span containing the call target
+   * @param index zero-based callable slot
+   * @return borrowed results valid until this frame is reused or closed
+   * @throws IllegalArgumentException if the target belongs to another VM
+   */
+  ValueSpan invoke(ValueSpan callable, int index);
+
   /** Shared language limit for native and script return windows. */
   int MAX_RESULTS = 16;
 
@@ -76,7 +106,7 @@ public interface Call extends Span {
    * @return borrowed scratch span
    * @throws IllegalArgumentException if {@code size} is negative
    */
-  Span scratch(int size);
+  ValueSpan scratch(int size);
 
   /** Appends the ELX missing-value sentinel. */
   default void rv() {
@@ -167,5 +197,5 @@ public interface Call extends Span {
    * @param index source slot index
    * @throws IllegalArgumentException if the source belongs to another VM
    */
-  void rvalue(Span source, int index);
+  void rvalue(ValueSpan source, int index);
 }
