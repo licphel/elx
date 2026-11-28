@@ -1,10 +1,11 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.*;
 import io.viki.elx.compile.Compiler;
 import io.viki.elx.memory.Slot;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 /** Result-demand propagation preserves effects, missing results and all sixteen outputs. */
 public final class CallWindowTests {
@@ -29,8 +30,8 @@ public final class CallWindowTests {
           runtime.vm.execute(image);
           long[] expected={1,1,2};
           for(int i=0;i<3;i++)if(Slot.bits(runtime.memory,Slot.address(runtime.vm.results(),i))!=expected[i])throw new AssertionError(source);
-          String names=String.join(",",java.util.stream.IntStream.range(0,16).mapToObj(i->"v"+i).toList());
-          String values=String.join(",",java.util.stream.IntStream.range(0,16).mapToObj(Integer::toString).toList());
+          String names=String.join(",", IntStream.range(0,16).mapToObj(i->"v"+i).toList());
+          String values=String.join(",", IntStream.range(0,16).mapToObj(Integer::toString).toList());
           runtime.vm.execute(compiler.compile("local function all(){return "+values+";}local "+names+"=all();return "+names+";"));
           for(int i=0;i<16;i++)if(Slot.bits(runtime.memory,Slot.address(runtime.vm.results(),i))!=i)throw new AssertionError("Lost result "+i);
           runtime.vm.execute(compiler.compile("local function empty(){}local a,b,c=empty();return a,b,c"));

@@ -1,9 +1,9 @@
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.asm.Op;
-import io.viki.elx.lib.Span;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.memory.Memory;
 import io.viki.elx.memory.Slot;
 import io.viki.elx.value.RawValues;
@@ -19,11 +19,11 @@ final class Operations implements ValueOperations {
     this.memory = vm.memory();
   }
 
-  private long at(Span span, int index) {
-    if (Slots.vm(span) != vm) {
-      throw new IllegalArgumentException("Span belongs to another VM");
+  private long at(ValueSpan span, int index) {
+    if (CallFrame.vm(span) != vm) {
+      throw new IllegalArgumentException("ValueSpan belongs to another VM");
     }
-    return Slots.address(span, index);
+    return CallFrame.address(span, index);
   }
 
   void execute(Op op, long out, long left, long right, int relation) {
@@ -77,7 +77,7 @@ final class Operations implements ValueOperations {
   }
 
   @Override
-  public void unary(Op op, Span source, int index, Span out, int output) {
+  public void unary(Op op, ValueSpan source, int index, ValueSpan out, int output) {
     switch (op) {
       case POS, NEG, BNOT, NOT, INC, DEC -> {
       }
@@ -88,7 +88,7 @@ final class Operations implements ValueOperations {
   }
 
   @Override
-  public void binary(Op op, Span left, int li, Span right, int ri, Span out, int oi) {
+  public void binary(Op op, ValueSpan left, int li, ValueSpan right, int ri, ValueSpan out, int oi) {
     switch (op) {
       case ADD, SUB, MUL, DIV, MOD, BAND, BOR, BXOR, SHL, SHR, USHR -> {
       }
@@ -98,29 +98,29 @@ final class Operations implements ValueOperations {
   }
 
   @Override
-  public boolean test(Instr.Relation relation, Span left, int li, Span right, int ri) {
+  public boolean test(Instr.Relation relation, ValueSpan left, int li, ValueSpan right, int ri) {
     return test(at(left, li), at(right, ri), relation.ordinal());
   }
 
   @Override
-  public void get(Span target, int ti, Span key, int ki, Span out, int oi) {
+  public void get(ValueSpan target, int ti, ValueSpan key, int ki, ValueSpan out, int oi) {
     vm.runtimeReadIndex(at(out, oi), at(target, ti), at(key, ki));
   }
 
   @Override
-  public void set(Span target, int ti, Span key, int ki, Span value, int vi) {
+  public void set(ValueSpan target, int ti, ValueSpan key, int ki, ValueSpan value, int vi) {
     vm.runtimeWriteIndex(at(target, ti), at(key, ki), at(value, vi));
   }
 
   @Override
-  public void convert(Type type, Span source, int si, Span out, int oi) {
+  public void convert(Type type, ValueSpan source, int si, ValueSpan out, int oi) {
     vm.runtimeConvert(at(out, oi), at(source, si), type.ordinal());
   }
 
   @Override
-  public int call(Span function, int fi, Span inputs, Span outputs) {
+  public int call(ValueSpan function, int fi, ValueSpan inputs, ValueSpan outputs) {
     long callable = at(function, fi);
-    if (Slots.vm(inputs) != vm || Slots.vm(outputs) != vm) {
+    if (CallFrame.vm(inputs) != vm || CallFrame.vm(outputs) != vm) {
       throw new IllegalArgumentException("Call spans belong to another VM");
     }
     return vm.callSynchronously(callable, inputs.size() == 0 ? 0 : at(inputs, 0), inputs.size(),
@@ -128,12 +128,12 @@ final class Operations implements ValueOperations {
   }
 
   @Override
-  public long hash(Span source, int index) {
+  public long hash(ValueSpan source, int index) {
     return hashValue(at(source, index));
   }
 
   @Override
-  public String format(Span source, int index) {
+  public String format(ValueSpan source, int index) {
     return vm.format(at(source, index));
   }
 
@@ -142,14 +142,14 @@ final class Operations implements ValueOperations {
     if (a.numeric() && b.numeric()) {
       return RawValues.numericTest(Instr.relation(relation), a, Slot.bits(memory, left), b, Slot.bits(memory, right));
     }
-    try (Slots.Scope out = vm.borrowSlots(1)) {
-      return test(left, right, relation, Slots.address(out, 0));
+    try (ValueSpan out = vm.call(1)) {
+      return test(left, right, relation, CallFrame.address(out, 0));
     }
   }
 
   long hashValue(long value) {
-    try (Slots.Scope out = vm.borrowSlots(1)) {
-      long result = Slots.address(out, 0);
+    try (ValueSpan out = vm.call(1)) {
+      long result = CallFrame.address(out, 0);
       if (vm.operatorHook(Op.HASH, 0, result, value, value)) {
         if (!out.type(0).integer()) {
           throw new IllegalArgumentException("hash metamethod must return an integer");

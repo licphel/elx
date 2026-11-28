@@ -24,7 +24,7 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -34,10 +34,10 @@ import java.util.Arrays;
  * Primitive lifetime bookkeeping shared by concrete heaps. Allocation handles
  * carry generation identities so a released slot cannot revive an old pin;
  * retention, strong/weak pin counts, mark bits, and free-index recycling are
- * maintained without per-allocation Java objects. Only {@link #exportJava(long)}
- * and pins expose Java values. Instances are thread-confined.
+ * maintained without per-allocation Java objects. Roots only retain allocations;
+ * Java value conversion belongs to the integration boundary. Thread-confined.
  */
-abstract class ManagedHeap<T extends @Nullable Object> implements Heap<T> {
+abstract class ManagedHeap implements Heap {
   /** Initial number of allocation metadata entries before geometric growth. */
   protected static final int INITIAL_CAPACITY = 16;
   private final Long2IntOpenHashMap lookup = new Long2IntOpenHashMap();
@@ -305,14 +305,14 @@ abstract class ManagedHeap<T extends @Nullable Object> implements Heap<T> {
    * @throws IllegalStateException if the pointer is dead or the heap is closed
    */
   @Override
-  public final Pin.Heap<T> pin(long ptr, PinMode mode) {
+  public final HeapRoot pin(long ptr, PinMode mode) {
     int index = entry(ptr);
     if (mode == PinMode.STRONG) {
       pins[index]++;
     } else if (mode == PinMode.WEAK) {
       soft[index]++;
     }
-    return new Pin.Heap<>(this, index, identities[index], ptr, mode);
+    return new HeapRoot(this, index, identities[index], ptr, mode);
   }
 
   /**

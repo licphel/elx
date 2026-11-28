@@ -1,13 +1,13 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.asm.Op;
 import io.viki.elx.bench.Bench;
 import io.viki.elx.compile.Compiler;
 import io.viki.elx.compile.IncludeResolver;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 import io.viki.elx.vm.ScriptTrace;
 
@@ -30,22 +30,22 @@ public final class PreprocessorTests {
     Compiler compiler = new Compiler();
     for (boolean nativeMemory : new boolean[] {false, true}) {
         try (Bench.Runtime runtime = new Bench.Runtime(nativeMemory)) {
-          runtime.vm.execute(compiler.compile("macros.elx", source, Library.EMPTY));
+          runtime.vm.execute(compiler.compile("macros.elx", source, SymbolLibrary.EMPTY));
           check(Slot.type(runtime.memory, runtime.vm.results()) == Type.BOOL
               && Slot.bits(runtime.memory, runtime.vm.results()) == 1, "macro suite result");
-          runtime.vm.execute(compiler.compile("line.elx", "#define LINE LINECOUNT\nlocal n=LINE;\nreturn n,LINECOUNT;", Library.EMPTY));
+          runtime.vm.execute(compiler.compile("line.elx", "#define LINE LINECOUNT\nlocal n=LINE;\nreturn n,LINECOUNT;", SymbolLibrary.EMPTY));
           check(Slot.bits(runtime.memory, runtime.vm.results()) == 2, "macro LINECOUNT call site");
           check(Slot.bits(runtime.memory, runtime.vm.results() + Slot.SIZE) == 3, "direct LINECOUNT");
-          runtime.vm.execute(compiler.compile("#define X 1\nlocal a=X;\n#define X 2\nreturn a,X;", Library.EMPTY));
+          runtime.vm.execute(compiler.compile("#define X 1\nlocal a=X;\n#define X 2\nreturn a,X;", SymbolLibrary.EMPTY));
           check(Slot.bits(runtime.memory, runtime.vm.results()) == 1
               && Slot.bits(runtime.memory, runtime.vm.results() + Slot.SIZE) == 2, "definition order");
-          runtime.vm.execute(compiler.compile("local list=[1];local a=len(list);list[1]=2;return a,len(list);", Library.EMPTY));
+          runtime.vm.execute(compiler.compile("local list=[1];local a=len(list);list[1]=2;return a,len(list);", SymbolLibrary.EMPTY));
           check(Slot.bits(runtime.memory, runtime.vm.results()) == 1
               && Slot.bits(runtime.memory, runtime.vm.results() + Slot.SIZE) == 2, "len observes mutation");
-          runtime.vm.execute(compiler.compile("underscore.elx", "local _private=8;return _private;", Library.EMPTY));
+          runtime.vm.execute(compiler.compile("underscore.elx", "local _private=8;return _private;", SymbolLibrary.EMPTY));
           check(Slot.bits(runtime.memory, runtime.vm.results()) == 8, "underscore identifier");
           try {
-            runtime.vm.execute(compiler.compile("failure.elx", "#define BAD(x) (1 / x)\n\nreturn BAD(0);", Library.EMPTY));
+            runtime.vm.execute(compiler.compile("failure.elx", "#define BAD(x) (1 / x)\n\nreturn BAD(0);", SymbolLibrary.EMPTY));
             throw new AssertionError("Expected division failure");
           } catch (ArithmeticException failure) {
             boolean correct = false;
@@ -75,20 +75,20 @@ public final class PreprocessorTests {
         "return len();", "return len(1,2);"
     }) {
       try { compiler.compile(invalid); throw new AssertionError("Expected compilation failure: " + invalid); }
-      catch (SyntaxException expected) { }
+      catch (CompileException expected) { }
     }
     String malformed = "#define BROKEN(x) (x + )\n\nreturn BROKEN(3);";
     try {
       compiler.compile(malformed);
       throw new AssertionError("Expected macro syntax failure");
-    } catch (SyntaxException failure) {
+    } catch (CompileException failure) {
       check(failure.span().line() == 3, "macro syntax error lost its source line");
       check(failure.span().start() == malformed.lastIndexOf("BROKEN"), "macro syntax error lost its source offset");
     }
     IncludeResolver resolver = (including, requested) -> switch (requested) {
       case "defs.elx" -> new IncludeResolver.Source("virtual/defs.elx", "#define FEATURE 1\n#pragma once\n#include \"nested.elx\"\n");
       case "nested.elx" -> new IncludeResolver.Source("virtual/nested.elx", "#define NESTED 6\n");
-      default -> throw new java.io.IOException("No virtual include " + requested);
+      default -> throw new IOException("No virtual include " + requested);
     };
     Compiler included = new Compiler(resolver);
     try (Bench.Runtime runtime = new Bench.Runtime(false)) {
@@ -107,19 +107,19 @@ public final class PreprocessorTests {
           #else
           return 0
           #endif
-          """, Library.EMPTY));
+          """, SymbolLibrary.EMPTY));
       check(Slot.getInt(runtime.memory, runtime.vm.results()) == 6, "include guards and conditionals");
     }
     try {
-      included.compile("virtual/main.elx", "#include \"missing.elx\"\nreturn 1", Library.EMPTY);
+      included.compile("virtual/main.elx", "#include \"missing.elx\"\nreturn 1", SymbolLibrary.EMPTY);
       throw new AssertionError("Expected missing include failure");
-    } catch (SyntaxException failure) {
+    } catch (CompileException failure) {
       check(failure.getMessage().contains("virtual/main.elx"), "include resolution error lost source location");
     }
     try {
-      compiler.compile("nested.elx", "#if 1\n#if 0\n#endif", Library.EMPTY);
+      compiler.compile("nested.elx", "#if 1\n#if 0\n#endif", SymbolLibrary.EMPTY);
       throw new AssertionError("Expected unmatched conditional failure");
-    } catch (SyntaxException failure) {
+    } catch (CompileException failure) {
       check(failure.getMessage().contains("nested.elx"), "conditional error lost source location");
     }
     System.out.println("ELX preprocessing: macro, conditional, include, source-map and underscore checks passed");

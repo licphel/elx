@@ -1,10 +1,10 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.*;
 import io.viki.elx.bench.Bench;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 import java.util.*;
 
@@ -69,16 +69,16 @@ public final class OptimizationTests {
       programs.add("local a="+a+";local b="+b+";return (a+b)*(a-b),(a^b)&(a|b),a/b,a%b");
     }
     for(boolean nativeMemory:new boolean[]{false,true})for(String source:programs){
-      Prototype raw=COMPILER.compileRaw("equivalence.elx",source,Library.EMPTY),o1=Optimizer.optimize(raw);
+      Prototype raw=COMPILER.compileRaw("equivalence.elx",source,SymbolLibrary.EMPTY),o1=Optimizer.optimize(raw);
       String expected=execute(raw,nativeMemory);
       same(expected,execute(o1,nativeMemory),"O1: "+source);
       same(source,raw.sourceName().equals("equivalence.elx")?source:"metadata lost","source identity");
     }
     for(String source:List.of("local z=0;return 1/z","local x=1;return !x","local function f() {return 1 }; return f(missing=2)","local t={};setmetatable(t,{['eq']=function(a,b) {return 3 }});return t=={}")){
-      Prototype raw=COMPILER.compileRaw("failure.elx",source,Library.EMPTY);
+      Prototype raw=COMPILER.compileRaw("failure.elx",source,SymbolLibrary.EMPTY);
       String expected=failure(raw);same(expected,failure(Optimizer.optimize(raw)),"O1 failure");
     }
-    var raw=COMPILER.compileRaw("loop","local n=0;for i=0,i<1000,i++ { n+=i } return n",Library.EMPTY);
+    var raw=COMPILER.compileRaw("loop","local n=0;for i=0,i<1000,i++ { n+=i } return n",SymbolLibrary.EMPTY);
     var optimized=Optimizer.optimize(raw);
     check(optimized.wordCount()<raw.wordCount(),"O1 did not reduce loop bytecode");
     try(Bench.Runtime r=new Bench.Runtime(false)){
@@ -86,14 +86,14 @@ public final class OptimizationTests {
       check(r.vm.instructions()<before,"O1 did not reduce executed instructions");
       System.out.println("ELX O1 loop: "+before+" -> "+r.vm.instructions()+" instructions");
     }
-    var keyed=Optimizer.optimize(COMPILER.compileRaw("member-shape","local t={x=3};return t.x",Library.EMPTY));
+    var keyed=Optimizer.optimize(COMPILER.compileRaw("member-shape","local t={x=3};return t.x",SymbolLibrary.EMPTY));
     check(has(keyed,Op.GETFIELD),"constant member lookup was not fused");
-    var branched=Optimizer.optimize(COMPILER.compileRaw("branch-shape","local function f(a,b) { if a<b { return 1 }; return 2 }; return f(1,2)",Library.EMPTY));
+    var branched=Optimizer.optimize(COMPILER.compileRaw("branch-shape","local function f(a,b) { if a<b { return 1 }; return 2 }; return f(1,2)",SymbolLibrary.EMPTY));
     check(has(branched,Op.BR_COMPARE),"dynamic comparison branch was not fused");
-    var constants=Optimizer.optimize(COMPILER.compileRaw("constant-shape","function f(x) {return x+3,x-2 }; return f(7)",Library.EMPTY));
+    var constants=Optimizer.optimize(COMPILER.compileRaw("constant-shape","function f(x) {return x+3,x-2 }; return f(7)",SymbolLibrary.EMPTY));
     check(has(constants,Op.GETGLOBAL),"global key lookup not fused");
     check(has(constants,Op.ADDK)&&has(constants,Op.SUBK),"dynamic constant arithmetic not fused");
-    var indexed=Optimizer.optimize(COMPILER.compileRaw("index-shape","local xs=[1];xs[0]=2;return xs[0]",Library.EMPTY));
+    var indexed=Optimizer.optimize(COMPILER.compileRaw("index-shape","local xs=[1];xs[0]=2;return xs[0]",SymbolLibrary.EMPTY));
     check(has(indexed,Op.GETI)&&has(indexed,Op.SETI),"integer index operations were not specialized");
     System.out.println("ELX raw/O1: "+checks+" equivalence/shape checks passed");
   }

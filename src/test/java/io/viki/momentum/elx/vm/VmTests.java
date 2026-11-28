@@ -1,6 +1,7 @@
 package io.viki.elx.vm;
 
-import io.viki.elx.Type;
+import io.viki.elx.HashTests;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.*;
 import io.viki.elx.memory.*;
 import io.viki.elx.bench.*;
@@ -8,6 +9,7 @@ import io.viki.elx.compile.Compiler;
 import io.viki.elx.compile.CompilerTests;
 import io.viki.elx.compile.AdvancedTests;
 import io.viki.elx.compile.LibraryTests;
+import io.viki.momentum.elx.PcallTests;
 
 /** O1 handwritten programs and the complete executable module regression suite. */
 public final class VmTests {
@@ -16,15 +18,15 @@ public final class VmTests {
     DispatchSizeTests.run();BraceSyntaxTests.run();MachineIsaTests.run();
     StaticValueTests.run();StringTests.run();OptimizationTests.run();CapabilitiesTests.run();
     PreprocessorTests.run();CompilerTests.run();AdvancedTests.run();LibraryTests.run();
-    io.viki.momentum.elx.PcallTests.run();
+    PcallTests.run();
     PointerClosureTests.run();
     StandardModuleTests.run();
     NativeBindingTests.run();
     VoidConversionTests.run();
     CallWindowTests.run();
     DecoratorTests.run();
-    io.viki.elx.bench.CaptureTests.run();
-    io.viki.elx.HashTests.run();
+    CaptureTests.run();
+    HashTests.run();
     exercise(new JavaMemory(32));exercise(new NativeMemory(32));
     SimpleBenchTests.run();
     System.out.println("ELX O1 VM: "+checks+" checks passed");
@@ -62,7 +64,7 @@ public final class VmTests {
       if(Slot.type(memory,vm.results()+3L*Slot.SIZE)!=Type.VOID)throw new AssertionError("Unused results not cleared");
       Assembler text=new Assembler();text.constant(0,text.string("你好\0ELX")).r(Op.SAFEPOINT,0,0,0).r(Op.RETURN1,0,0,0);
       vm.requestGc(true);vm.execute(text.build(1,0));
-      if(!heap.strings().exportJava(value(vm)).equals("你好\0ELX"))throw new AssertionError("String lost during GC");
+      if(!heap.strings().text(value(vm)).equals("你好\0ELX"))throw new AssertionError("String lost during GC");
       expect(ArithmeticException.class,()->vm.execute(arithmetic(Op.DIV,Type.LONG,1,0)));
       eq(regs.depth(),0);
       Assembler bad=new Assembler();int exit=bad.label();

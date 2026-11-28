@@ -1,10 +1,10 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.Type;
-import io.viki.elx.lib.Call;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.Span;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.vm.VM;
 
 import java.util.regex.Matcher;
@@ -15,8 +15,15 @@ public final class ReStd {
   private ReStd() {
   }
 
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  /**
+   * Builds the internal native definitions for Java regular expressions with code-point-based match ranges.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.constant("caseInsensitive", Type.INT, Pattern.CASE_INSENSITIVE);
     library.constant("multiline", Type.INT, Pattern.MULTILINE);
     library.constant("dotAll", Type.INT, Pattern.DOTALL);
@@ -42,7 +49,7 @@ public final class ReStd {
         args.rv();
         return;
       }
-      Span result = args.scratch(1), workspace = args.scratch(5);
+      ValueSpan result = args.scratch(1), workspace = args.scratch(5);
       workspace.setInt(3, text.codePointCount(0, match.start()));
       workspace.setInt(4, text.codePointCount(0, match.end()));
       match(args, match, result, workspace);
@@ -52,7 +59,7 @@ public final class ReStd {
       args.arity(2, 3);
       String text = args.s(0);
       Matcher match = pattern(args, 2).matcher(text);
-      Span result = args.scratch(1), item = args.scratch(1), workspace = args.scratch(5);
+      ValueSpan result = args.scratch(1), item = args.scratch(1), workspace = args.scratch(5);
       // Prefix offsets avoid rescanning the input for each match.
       int[] offsets = new int[text.length() + 1];
       for (int i = 0; i < text.length(); i++) {
@@ -76,7 +83,7 @@ public final class ReStd {
     library.function("split", args -> {
       args.arity(2, 3);
       String[] parts = pattern(args, 2).split(args.s(0), -1);
-      Span result = args.scratch(1), item = args.scratch(1);
+      ValueSpan result = args.scratch(1), item = args.scratch(1);
       args.containers().newList(result, 0, parts.length);
       for (String part : parts) {
         item.setString(0, part);
@@ -87,11 +94,11 @@ public final class ReStd {
     return library.freeze();
   }
 
-  private static Pattern pattern(Call args, int flagIndex) {
+  private static Pattern pattern(NativeCall args, int flagIndex) {
     return Pattern.compile(args.s(1), args.size() > flagIndex ? Math.toIntExact(args.i(flagIndex)) : 0);
   }
 
-  private static void match(Call args, Matcher match, Span result, Span pair) {
+  private static void match(NativeCall args, Matcher match, ValueSpan result, ValueSpan pair) {
     args.containers().newTable(result, 0, 3);
     pair.setString(0, "start");
     pair.copy(1, pair, 3);

@@ -1,8 +1,8 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Op;
-import io.viki.elx.SyntaxException;
+import io.viki.elx.api.CompileException;
 import io.viki.elx.compile.Compiler;
 import io.viki.elx.memory.Slot;
 
@@ -27,7 +27,7 @@ public final class VoidConversionTests {
           rejected(() -> runtime.vm.execute(compiler.compile("return " + expression)));
         }
         rejected(() -> runtime.vm.execute(compiler.compile("if(void){return 1;}return 0")));
-        try (var input = runtime.vm.borrowSlots(2); var output = runtime.vm.borrowSlots(1)) {
+        try (var input = runtime.vm.call(2); var output = runtime.vm.call(1)) {
           input.setVoid(0);
           input.setInt(1, 1);
           rejected(() -> input.i(0));
@@ -43,7 +43,7 @@ public final class VoidConversionTests {
   }
   private static void rejected(Runnable operation) {
     try { operation.run(); }
-    catch (IllegalArgumentException | SyntaxException expected) { return; }
+    catch (IllegalArgumentException | CompileException expected) { return; }
     throw new AssertionError("Implicit void conversion was accepted");
   }
 }

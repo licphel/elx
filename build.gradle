@@ -2,6 +2,10 @@ plugins {
   id 'java-library'
 }
 
+java {
+  toolchain { languageVersion = JavaLanguageVersion.of(17) }
+}
+
 // Elox is the behavioral reference for differential tests, not a runtime dependency.
 dependencies {
   compileOnly libs.jspecify
@@ -38,3 +42,13 @@ tasks.register('elxVmTest', JavaExec) {
   mainClass = 'io.viki.elx.vm.VmTests'
 }
 tasks.named('check') { dependsOn tasks.named('elxVmTest') }
+
+tasks.register('elxApiTest', JavaExec) {
+  group = 'verification'
+  description = 'Verifies Java interop and all public host-object hooks.'
+  dependsOn tasks.named('testClasses')
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'io.viki.elx.api.HostObjectTests'
+}
+
+tasks.named('check') { dependsOn tasks.named('elxApiTest') }

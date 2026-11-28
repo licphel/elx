@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal raw container storage, pointers, hook lookup, and language value operations.
+ * Raw storage operations bypass hooks; semantic operations preserve script dispatch.
+ * Mutable values and their owners are confined to one runtime thread.
+ */
 @NullMarked
 package io.viki.elx.value;
 

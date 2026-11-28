@@ -29,7 +29,7 @@ import io.viki.elx.asm.Op;
 import io.viki.elx.asm.Optimization;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.*;
 import io.viki.elx.vm.VM;
 
@@ -54,7 +54,7 @@ final class Bench {
 
   static void run(String name, String source, LongSupplier javaVersion, int warmup, int rounds, Consumer<Runtime> setup) {
     long before = System.nanoTime();
-    Prototype code = new Compiler().compile(source, Library.EMPTY, OPTIMIZATION);
+    Prototype code = new Compiler().compile(source, SymbolLibrary.EMPTY, OPTIMIZATION);
     double compileMs = (System.nanoTime() - before) / 1e6;
     long expected = javaVersion.getAsLong();
     try (Runtime runtime = new Runtime(NATIVE_MEMORY)) {

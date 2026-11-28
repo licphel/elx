@@ -1,6 +1,6 @@
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 import java.util.Arrays;
 import java.util.BitSet;

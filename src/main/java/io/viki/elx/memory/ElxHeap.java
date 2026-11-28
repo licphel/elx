@@ -24,7 +24,7 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -35,7 +35,7 @@ import java.util.Arrays;
  * only reference slots. Closing frees owned regions but does not close the
  * borrowed memory or arena. Instances are thread-confined.
  */
-public final class ElxHeap extends ManagedHeap<Long> {
+public final class ElxHeap extends ManagedHeap {
   private static final int CONTAINER_HEADER_SLOTS = 3;
   private static final int MIN_CONTAINER_CAPACITY = 8;
   private final Memory memory;
@@ -55,16 +55,29 @@ public final class ElxHeap extends ManagedHeap<Long> {
     this.strings = new Utf8StringStore(this);
   }
 
+  /**
+   * Returns the immutable-string storage owned by this heap.
+   *
+   * @return thread-confined string store
+   */
   public StringStore strings() {
     return strings;
   }
 
-  /** @return bytes currently reserved by live ELX allocations */
+  /**
+   * Reports bytes reserved by currently live managed allocations.
+   *
+   * @return allocated byte count
+   */
   public long allocatedBytes() {
     return allocatedBytes;
   }
 
-  /** @return backing allocation arena */
+  /**
+   * Returns the allocation arena shared with the owning interpreter.
+   *
+   * @return backing arena
+   */
   public Arena arena() {
     return arena;
   }
@@ -80,7 +93,11 @@ public final class ElxHeap extends ManagedHeap<Long> {
     return layouts[entry(pointer)];
   }
 
-  /** @return shared raw memory backend */
+  /**
+   * Returns the raw memory backend shared by this heap's allocations.
+   *
+   * @return backing memory
+   */
   public Memory memory() {
     return memory;
   }
@@ -262,19 +279,6 @@ public final class ElxHeap extends ManagedHeap<Long> {
         visitor.visit(Slot.type(memory, cell), Slot.bits(memory, cell));
       }
     }
-  }
-
-  /**
-   * Exposes an ELX pointer as its Java representation.
-   *
-   * @param ptr live base or interior pointer
-   * @return the same pointer value
-   * @throws IllegalStateException if the pointer is dead or the heap is closed
-   */
-  @Override
-  public Long exportJava(long ptr) {
-    entry(ptr);
-    return ptr;
   }
 
   /** Storage layout used by an internal heap allocation. */

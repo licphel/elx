@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal slot storage, managed roots, garbage collection, strings, and external-object handles.
+ * Resources belong to one interpreter thread.
+ * Root lifetime, stack-location lifetime, and Java resource ownership are separate contracts.
+ */
 @NullMarked
 package io.viki.elx.memory;
 

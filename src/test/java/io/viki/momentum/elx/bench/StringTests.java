@@ -3,7 +3,7 @@ package io.viki.elx.bench;
 import io.viki.elx.asm.Optimization;
 import io.viki.elx.bench.Bench;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 
 /** Language-level string behavior remains equivalent across optimization modes and backends. */
@@ -26,7 +26,7 @@ public final class StringTests {
     };
     int checks=0;
     for(boolean nativeMemory:new boolean[]{false,true})for(Optimization level:new Optimization[]{Optimization.O1})try(Bench.Runtime r=new Bench.Runtime(nativeMemory)){
-      for(String source:programs){int count=r.vm.execute(new Compiler().compile(source,Library.EMPTY,level));if(count!=1||Slot.bits(r.memory,r.vm.results())!=1)throw new AssertionError(source);checks++;}
+      for(String source:programs){int count=r.vm.execute(new Compiler().compile(source,SymbolLibrary.EMPTY,level));if(count!=1||Slot.bits(r.memory,r.vm.results())!=1)throw new AssertionError(source);checks++;}
     }
     System.out.println("ELX strings: "+checks+" checks passed across modes/backends");
   }

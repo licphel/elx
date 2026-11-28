@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal O1 bytecode model, instruction validation, and optimization.
+ * Code images are immutable after construction; builders belong to one compilation.
+ * Instruction ordinals and addresses are runtime details rather than embedding or persistence contracts.
+ */
 @NullMarked
 package io.viki.elx.asm;
 

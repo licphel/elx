@@ -1,11 +1,11 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
-import io.viki.elx.lib.Call;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.Span;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.value.ContOp;
 import io.viki.elx.value.ValueOperations;
 import io.viki.elx.vm.VM;
@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * Primitive list operations used by the script-level {@code list} module.
- * Values move through rooted {@link Span} windows, so callbacks never retain
+ * Values move through rooted {@link ValueSpan} windows, so callbacks never retain
  * raw slot addresses. Equality and ordering use the same language operations
  * as bytecode, including numeric promotion and metamethods. The class is
  * stateless; each callback runs on its owning VM thread.
@@ -32,8 +32,8 @@ public final class NListStd {
    * @param vm VM that will invoke the callbacks
    * @return frozen native library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("copy", args -> copy(args, false));
     library.function("deepCopy", args -> copy(args, true));
     library.function("sort", NListStd::sort);
@@ -67,10 +67,10 @@ public final class NListStd {
     return library.freeze();
   }
 
-  private static void copy(Call call, boolean deep) {
+  private static void copy(NativeCall call, boolean deep) {
     call.arity(1);
     requireList(call, 0);
-    Span result = call.scratch(1);
+    ValueSpan result = call.scratch(1);
     if (deep) {
       deepCopy(call, call, 0, result, 0, new HashSet<>());
     } else {
@@ -79,19 +79,19 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void copyShallow(Call values, int source, Span target, int targetIndex) {
+  private static void copyShallow(NativeCall values, int source, ValueSpan target, int targetIndex) {
     ContOp containers = values.containers();
     int size = containers.listSize(values, source);
     containers.newList(target, targetIndex, size);
-    Span item = values.scratch(1);
+    ValueSpan item = values.scratch(1);
     for (int i = 0; i < size; i++) {
       containers.listGet(values, source, i, item, 0);
       containers.listAppend(target, targetIndex, item, 0);
     }
   }
 
-  private static void deepCopy(Call call, Span source, int sourceIndex,
-                               Span target, int targetIndex, Set<Long> ancestors) {
+  private static void deepCopy(NativeCall call, ValueSpan source, int sourceIndex,
+                               ValueSpan target, int targetIndex, Set<Long> ancestors) {
     long identity = source.bits(sourceIndex);
     if (!ancestors.add(identity)) {
       throw new IllegalArgumentException("list.deepCopy does not support cyclic lists");
@@ -99,7 +99,7 @@ public final class NListStd {
     ContOp containers = call.containers();
     int size = containers.listSize(source, sourceIndex);
     containers.newList(target, targetIndex, size);
-    Span pair = call.scratch(2);
+    ValueSpan pair = call.scratch(2);
     for (int i = 0; i < size; i++) {
       containers.listGet(source, sourceIndex, i, pair, 0);
       if (pair.type(0) == Type.LIST) {
@@ -112,7 +112,7 @@ public final class NListStd {
     ancestors.remove(identity);
   }
 
-  private static void sort(Call call) {
+  private static void sort(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     ContOp containers = call.containers();
@@ -123,7 +123,7 @@ public final class NListStd {
 
     // Snapshot into GC-rooted slots because the language comparator may run
     // script metamethods and trigger collection while the Java sort is active.
-    Span snapshot = call.scratch(size);
+    ValueSpan snapshot = call.scratch(size);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, snapshot, i);
     }
@@ -135,19 +135,19 @@ public final class NListStd {
     if (containers.listSize(call, 0) != size) {
       throw new IllegalStateException("list.sort input changed size during comparison");
     }
-    Span item = call.scratch(1);
+    ValueSpan item = call.scratch(1);
     for (int i = 0; i < size; i++) {
       item.copy(0, snapshot, order[i]);
       containers.listSet(call, 0, i, item, 0);
     }
   }
 
-  private static void reverse(Call call) {
+  private static void reverse(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     ContOp containers = call.containers();
     int size = containers.listSize(call, 0);
-    Span pair = call.scratch(2);
+    ValueSpan pair = call.scratch(2);
     for (int i = 0; i < size / 2; i++) {
       containers.listGet(call, 0, i, pair, 0);
       containers.listGet(call, 0, size - 1 - i, pair, 1);
@@ -156,7 +156,7 @@ public final class NListStd {
     }
   }
 
-  private static void insert(Call call) {
+  private static void insert(NativeCall call) {
     call.arity(3);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0);
@@ -165,7 +165,7 @@ public final class NListStd {
       throw new IllegalArgumentException("list.insert index out of bounds: " + index);
     }
     ContOp containers = call.containers();
-    Span pair = call.scratch(2);
+    ValueSpan pair = call.scratch(2);
     pair.copy(0, call, 2);
     containers.listAppend(call, 0, pair, 0);
     for (int i = size; i > index; i--) {
@@ -175,18 +175,18 @@ public final class NListStd {
     containers.listSet(call, 0, index, pair, 0);
   }
 
-  private static void removeAt(Call call) {
+  private static void removeAt(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0), index = index(call, 1);
     checkExistingIndex("list.removeAt", index, size);
-    Span item = call.scratch(1);
+    ValueSpan item = call.scratch(1);
     call.containers().listGet(call, 0, index, item, 0);
     call.containers().listRemove(call, 0, index);
     call.rvalue(item, 0);
   }
 
-  private static void remove(Call call) {
+  private static void remove(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     int index = find(call, 0, call, 1, 0, false);
@@ -196,26 +196,26 @@ public final class NListStd {
     call.rb(index >= 0);
   }
 
-  private static void pop(Call call) {
+  private static void pop(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0);
     if (size == 0) {
       throw new IllegalArgumentException("list.pop expects a non-empty list");
     }
-    Span item = call.scratch(1);
+    ValueSpan item = call.scratch(1);
     call.containers().listGet(call, 0, size - 1, item, 0);
     call.containers().listRemove(call, 0, size - 1);
     call.rvalue(item, 0);
   }
 
-  private static void push(Call call) {
+  private static void push(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     call.containers().listAppend(call, 0, call, 1);
   }
 
-  private static void clear(Call call) {
+  private static void clear(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     ContOp containers = call.containers();
@@ -224,7 +224,7 @@ public final class NListStd {
     }
   }
 
-  private static void slice(Call call) {
+  private static void slice(NativeCall call) {
     call.arity(2, 3);
     requireList(call, 0);
     ContOp containers = call.containers();
@@ -233,7 +233,7 @@ public final class NListStd {
     if (from < 0 || end < from || end > size) {
       throw new IllegalArgumentException("list.slice range out of bounds");
     }
-    Span result = call.scratch(1), item = call.scratch(1);
+    ValueSpan result = call.scratch(1), item = call.scratch(1);
     containers.newList(result, 0, end - from);
     for (int i = from; i < end; i++) {
       containers.listGet(call, 0, i, item, 0);
@@ -242,12 +242,12 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void concat(Call call) {
+  private static void concat(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     String separator = call.s(1);
     int size = call.containers().listSize(call, 0);
-    Span snapshot = call.scratch(Math.max(1, size));
+    ValueSpan snapshot = call.scratch(Math.max(1, size));
     StringBuilder result = new StringBuilder();
     for (int i = 0; i < size; i++) {
       call.containers().listGet(call, 0, i, snapshot, i);
@@ -259,21 +259,21 @@ public final class NListStd {
     call.rs(result.toString());
   }
 
-  private static void append(Call call) {
+  private static void append(NativeCall call) {
     combine(call, false);
   }
 
-  private static void prepend(Call call) {
+  private static void prepend(NativeCall call) {
     combine(call, true);
   }
 
-  private static void combine(Call call, boolean prepend) {
+  private static void combine(NativeCall call, boolean prepend) {
     call.arity(2);
     requireList(call, 0);
     requireList(call, 1);
     ContOp containers = call.containers();
     int count = containers.listSize(call, 1);
-    Span snapshot = call.scratch(count == 0 ? 1 : count);
+    ValueSpan snapshot = call.scratch(count == 0 ? 1 : count);
     for (int i = 0; i < count; i++) {
       containers.listGet(call, 1, i, snapshot, i);
     }
@@ -288,10 +288,10 @@ public final class NListStd {
     }
   }
 
-  private static void insertValue(Call values, int listIndex, int index, Span source, int sourceIndex) {
+  private static void insertValue(NativeCall values, int listIndex, int index, ValueSpan source, int sourceIndex) {
     ContOp containers = values.containers();
     int size = containers.listSize(values, listIndex);
-    Span pair = values.scratch(2);
+    ValueSpan pair = values.scratch(2);
     pair.copy(0, source, sourceIndex);
     containers.listAppend(values, listIndex, pair, 0);
     for (int i = size; i > index; i--) {
@@ -301,30 +301,30 @@ public final class NListStd {
     containers.listSet(values, listIndex, index, pair, 0);
   }
 
-  private static void indexOf(Call call) {
+  private static void indexOf(NativeCall call) {
     call.arity(2, 3);
     requireList(call, 0);
     call.ri(find(call, 0, call, 1, call.size() == 3 ? index(call, 2) : 0, false));
   }
 
-  private static void lastIndexOf(Call call) {
+  private static void lastIndexOf(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     call.ri(find(call, 0, call, 1, 0, true));
   }
 
-  private static void contains(Call call) {
+  private static void contains(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     call.rb(find(call, 0, call, 1, 0, false) >= 0);
   }
 
-  private static void count(Call call) {
+  private static void count(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     ContOp containers = call.containers();
     int size = containers.listSize(call, 0), count = 0;
-    Span item = call.scratch(1);
+    ValueSpan item = call.scratch(1);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, item, 0);
       if (call.operations().test(Instr.Relation.EQ, item, 0, call, 1)) {
@@ -334,17 +334,17 @@ public final class NListStd {
     call.ri(count);
   }
 
-  private static void unique(Call call) {
+  private static void unique(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     ContOp containers = call.containers();
     int size = containers.listSize(call, 0);
-    Span snapshot = call.scratch(size == 0 ? 2 : size + 1);
+    ValueSpan snapshot = call.scratch(size == 0 ? 2 : size + 1);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, snapshot, i);
     }
     containers.newList(snapshot, size, size);
-    Span candidate = call.scratch(1), previous = call.scratch(1);
+    ValueSpan candidate = call.scratch(1), previous = call.scratch(1);
     int unique = 0;
     for (int i = 0; i < size; i++) {
       candidate.copy(0, snapshot, i);
@@ -364,12 +364,12 @@ public final class NListStd {
     call.rvalue(snapshot, size);
   }
 
-  private static void flatten(Call call) {
+  private static void flatten(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     ContOp containers = call.containers();
     int size = containers.listSize(call, 0);
-    Span result = call.scratch(1), item = call.scratch(1), child = call.scratch(1);
+    ValueSpan result = call.scratch(1), item = call.scratch(1), child = call.scratch(1);
     containers.newList(result, 0, size);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, item, 0);
@@ -386,13 +386,13 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void zip(Call call) {
+  private static void zip(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     requireList(call, 1);
     ContOp containers = call.containers();
     int size = Math.min(containers.listSize(call, 0), containers.listSize(call, 1));
-    Span result = call.scratch(1), pair = call.scratch(2), nested = call.scratch(1);
+    ValueSpan result = call.scratch(1), pair = call.scratch(2), nested = call.scratch(1);
     containers.newList(result, 0, size);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, pair, 0);
@@ -405,7 +405,7 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void chunk(Call call) {
+  private static void chunk(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0), width = index(call, 1);
@@ -413,7 +413,7 @@ public final class NListStd {
       throw new IllegalArgumentException("list.chunk size must be positive");
     }
     int chunks = (int) ((size + (long) width - 1) / width);
-    Span result = call.scratch(1), chunk = call.scratch(1), item = call.scratch(1);
+    ValueSpan result = call.scratch(1), chunk = call.scratch(1), item = call.scratch(1);
     call.containers().newList(result, 0, chunks);
     for (int start = 0; start < size; start += width) {
       int end = width >= size - start ? size : start + width;
@@ -427,20 +427,20 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void swap(Call call) {
+  private static void swap(NativeCall call) {
     call.arity(3);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0), left = index(call, 1), right = index(call, 2);
     checkExistingIndex("list.swap", left, size);
     checkExistingIndex("list.swap", right, size);
-    Span pair = call.scratch(2);
+    ValueSpan pair = call.scratch(2);
     call.containers().listGet(call, 0, left, pair, 0);
     call.containers().listGet(call, 0, right, pair, 1);
     call.containers().listSet(call, 0, left, pair, 1);
     call.containers().listSet(call, 0, right, pair, 0);
   }
 
-  private static void fill(Call call) {
+  private static void fill(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     int size = call.containers().listSize(call, 0);
@@ -449,7 +449,7 @@ public final class NListStd {
     }
   }
 
-  private static void equals(Call call) {
+  private static void equals(NativeCall call) {
     call.arity(2);
     requireList(call, 0);
     requireList(call, 1);
@@ -459,7 +459,7 @@ public final class NListStd {
       call.rb(false);
       return;
     }
-    Span pair = call.scratch(2);
+    ValueSpan pair = call.scratch(2);
     for (int i = 0; i < size; i++) {
       containers.listGet(call, 0, i, pair, 0);
       containers.listGet(call, 1, i, pair, 1);
@@ -471,33 +471,33 @@ public final class NListStd {
     call.rb(true);
   }
 
-  private static void isEmpty(Call call) {
+  private static void isEmpty(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     call.rb(call.containers().listSize(call, 0) == 0);
   }
 
-  private static void size(Call call) {
+  private static void size(NativeCall call) {
     call.arity(1);
     requireList(call, 0);
     call.ri(call.containers().listSize(call, 0));
   }
 
-  private static void empty(Call call) {
+  private static void empty(NativeCall call) {
     call.arity(0);
-    Span result = call.scratch(1);
+    ValueSpan result = call.scratch(1);
     call.containers().newList(result, 0, 0);
     call.rvalue(result, 0);
   }
 
-  private static void repeat(Call call) {
+  private static void repeat(NativeCall call) {
     call.arity(2);
     long countValue = call.i(1);
     if (countValue < 0 || countValue > Integer.MAX_VALUE) {
       throw new IllegalArgumentException("list.repeat count out of range: " + countValue);
     }
     int count = (int) countValue;
-    Span result = call.scratch(1);
+    ValueSpan result = call.scratch(1);
     call.containers().newList(result, 0, count);
     for (int i = 0; i < count; i++) {
       call.containers().listAppend(result, 0, call, 0);
@@ -505,7 +505,7 @@ public final class NListStd {
     call.rvalue(result, 0);
   }
 
-  private static void range(Call call) {
+  private static void range(NativeCall call) {
     call.arity(1, 3);
     long start = call.size() == 1 ? 0 : call.i(0);
     long end = call.size() == 1 ? call.i(0) : call.i(1);
@@ -518,7 +518,7 @@ public final class NListStd {
       throw new IllegalArgumentException("list.range result is too large");
     }
     int count = countValue.intValueExact();
-    Span result = call.scratch(1), item = call.scratch(1);
+    ValueSpan result = call.scratch(1), item = call.scratch(1);
     call.containers().newList(result, 0, count);
     long value = start;
     for (int i = 0; i < count; i++) {
@@ -541,10 +541,10 @@ public final class NListStd {
     return distance.add(stride).subtract(BigInteger.ONE).divide(stride);
   }
 
-  private static int find(Call call, int listIndex, Span value, int valueIndex, int from, boolean backwards) {
+  private static int find(NativeCall call, int listIndex, ValueSpan value, int valueIndex, int from, boolean backwards) {
     ContOp containers = call.containers();
     int size = containers.listSize(call, listIndex);
-    Span item = call.scratch(1);
+    ValueSpan item = call.scratch(1);
     ValueOperations operations = call.operations();
     if (backwards) {
       for (int i = size - 1; i >= 0; i--) {
@@ -564,11 +564,11 @@ public final class NListStd {
     return -1;
   }
 
-  private static int index(Call call, int argument) {
+  private static int index(NativeCall call, int argument) {
     return Math.toIntExact(call.i(argument));
   }
 
-  private static void requireList(Span values, int index) {
+  private static void requireList(ValueSpan values, int index) {
     if (values.type(index) != Type.LIST) {
       throw new IllegalArgumentException("Argument " + index + " must be LIST, got " + values.type(index));
     }
@@ -581,7 +581,7 @@ public final class NListStd {
   }
 
   private static void mergeSort(int[] order, int[] work, int from, int to,
-                                Span values, ValueOperations operations) {
+                                ValueSpan values, ValueOperations operations) {
     if (to - from < 2) {
       return;
     }

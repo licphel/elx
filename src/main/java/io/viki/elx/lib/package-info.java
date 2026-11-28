@@ -22,6 +22,11 @@
  * SOFTWARE.
  */
 
+/**
+ * Internal unboxed native ABI and symbol linkage.
+ * ValueSpan and NativeCall borrow slot storage from the owning interpreter and must not escape their invocation.
+ * Application callbacks use api.Call and api.HostFunction instead.
+ */
 @NullMarked
 package io.viki.elx.lib;
 

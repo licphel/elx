@@ -24,7 +24,7 @@
 
 package io.viki.elx.lib;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 /**
  * Scalar library entry storing a runtime type tag and raw 64-bit payload.
@@ -43,7 +43,7 @@ public record LE_Bits(Type type, long bits) implements LibraryEntry {
    */
   public LE_Bits {
     if (!type.numeric() && type != Type.NULL) {
-      throw new IllegalArgumentException("Library scalar must be numeric/null; use text or function definitions");
+      throw new IllegalArgumentException("SymbolLibrary scalar must be numeric/null; use text or function definitions");
     }
   }
 }

@@ -27,7 +27,7 @@ package io.viki.elx.lib;
 import io.viki.elx.asm.Prototype;
 
 /**
- * Library entry containing a closure-free compiled function image.
+ * SymbolLibrary entry containing a closure-free compiled function image.
  *
  * @param code prototype with no unbound captures, suitable for linking as a
  *             top-level library definition

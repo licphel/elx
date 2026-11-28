@@ -27,11 +27,12 @@ package io.viki.elx.memory;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared reachability/lifetime contract for heterogeneous heaps; thread-confined.
- *
- * @param <T> heap export type
+ * Shared allocation reachability and lifetime contract for managed and external heaps.
+ * A mark phase visits roots and reachable allocations before sweeping unretained values.
+ * Roots protect allocation lifetime only; Java value conversion belongs to the API boundary.
+ * Heap operations are confined to the owning VM thread.
  */
-public interface Heap<T extends @Nullable Object> extends AutoCloseable {
+public interface Heap extends AutoCloseable {
   /**
    * Begins a mark phase; {@code pressure} allows weak roots to be reclaimed.
    *
@@ -98,21 +99,13 @@ public interface Heap<T extends @Nullable Object> extends AutoCloseable {
   boolean isAlive(long ptr);
 
   /**
-   * Exports a value at the explicit Java boundary.
-   *
-   * @param ptr allocation pointer
-   * @return exported host value
-   */
-  T exportJava(long ptr);
-
-  /**
    * Creates an explicit lifetime token for one allocation.
    *
    * @param ptr  allocation pointer
    * @param mode retention policy
    * @return generation-checked pin
    */
-  Pin.Heap<T> pin(long ptr, PinMode mode);
+  HeapRoot pin(long ptr, PinMode mode);
 
   /** Closes the heap and releases every allocation it owns. */
   @Override

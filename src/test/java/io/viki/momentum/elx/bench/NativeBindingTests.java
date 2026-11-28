@@ -1,15 +1,15 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Instr;
 import io.viki.elx.asm.Op;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.ModuleResolver;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.SourceResolver;
+import io.viki.elx.lib.SymbolTable;
 import io.viki.elx.memory.Slot;
 import io.viki.elx.memory.PinMode;
-import io.viki.elx.vm.Slots;
+import io.viki.elx.vm.CallFrame;
 
 /** Native declarations resolve to linked symbols without runtime namespace tables. */
 public final class NativeBindingTests {
@@ -18,7 +18,7 @@ public final class NativeBindingTests {
 
   public static void run() {
     Compiler compiler = new Compiler();
-    SimpleLibrary library = new SimpleLibrary()
+    SymbolTable library = new SymbolTable()
         .function("host.plus", call -> { call.arity(2); call.rl(call.i(0) + call.i(1)); })
         .constant("answer", Type.INT, 42).text("label", "native");
     String source = """
@@ -46,7 +46,7 @@ public final class NativeBindingTests {
         runtime.vm.execute(direct);
         if (Slot.bits(runtime.memory, runtime.vm.results()) != 3) throw new AssertionError("Native binding lost after GC");
         runtime.vm.modules().addHandler(name -> name.equals("host:module")
-            ? new ModuleResolver.Source(name, source, library) : null);
+            ? new SourceResolver.Source(name, source, library) : null);
         runtime.vm.execute(compiler.compile("return require('host:module')"));
         if (Slot.bits(runtime.memory, runtime.vm.results()) != 44) throw new AssertionError("Resolver library was not injected");
         var borrowed = runtime.vm.link(library);
@@ -60,9 +60,9 @@ public final class NativeBindingTests {
           runtime.vm.execute(empty);
           runtime.vm.collect(true);
           if (!pin.isAlive()) throw new AssertionError("Pinned native was destroyed by module unload");
-          try (var arguments = runtime.vm.borrowSlots(1)) {
+          try (var arguments = runtime.vm.call(1)) {
             arguments.setString(0, "a/b");
-            runtime.vm.execute(function, Slots.address(arguments, 0), 1);
+            runtime.vm.execute(function, CallFrame.address(arguments, 0), 1);
             if (!runtime.heap.exportString(Slot.bits(runtime.memory, runtime.vm.results())).equals("b"))
               throw new AssertionError("Unloaded native was not callable through its pin");
           }
@@ -82,7 +82,7 @@ public final class NativeBindingTests {
         "native function host.missing();", "function f(){native answer;}"
     }) {
       try { compiler.compile(invalid, library); throw new AssertionError("Accepted invalid native declaration: " + invalid); }
-      catch (SyntaxException expected) { }
+      catch (CompileException expected) { }
     }
     System.out.println("ELX compile-time natives: bindings, bytecode, resolver injection, unload/pins and failures passed");
   }

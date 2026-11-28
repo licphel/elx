@@ -24,15 +24,20 @@
 
 package io.viki.elx.lib;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Assembler;
 import io.viki.elx.asm.Op;
 import io.viki.elx.memory.HeapVisitor;
 import io.viki.elx.memory.HostAccess;
 import io.viki.elx.value.ElxList;
+import io.viki.elx.value.ElxTable;
+import io.viki.elx.api.Metamethod;
+import io.viki.elx.value.RawValues;
 import io.viki.elx.vm.ScriptTrace;
-import io.viki.elx.vm.Slots;
+import io.viki.elx.vm.CallFrame;
 import org.jspecify.annotations.Nullable;
+
+import java.util.ConcurrentModificationException;
 
 /**
  * Standard ELX library definitions. The table is assembled once from the VM's
@@ -41,7 +46,7 @@ import org.jspecify.annotations.Nullable;
  * handling functions without retaining parser state.
  */
 public final class Builtins {
-  private static final Library STANDARD = create();
+  private static final SymbolLibrary STANDARD = create();
 
   private Builtins() {
   }
@@ -51,7 +56,7 @@ public final class Builtins {
    *
    * @return standard built-in definitions
    */
-  public static Library standard() {
+  public static SymbolLibrary standard() {
     return STANDARD;
   }
 
@@ -70,13 +75,13 @@ public final class Builtins {
     return null;
   }
 
-  private static Library create() {
-    SimpleLibrary library = new SimpleLibrary();
+  private static SymbolLibrary create() {
+    SymbolTable library = new SymbolTable();
     for (Type type : Type.values()) {
       if (type.numeric()) {
         library.function(type.displayName(), args -> {
           args.arity(1);
-          Span result = args.scratch(1);
+          ValueSpan result = args.scratch(1);
           args.operations().convert(type, args, 0, result, 0);
           args.rvalue(result, 0);
         });
@@ -84,11 +89,11 @@ public final class Builtins {
     }
     library.function("len", args -> {
       args.arity(1);
-      args.ri(io.viki.elx.value.RawValues.length(Slots.memory(args), Slots.address(args, 0)));
+      args.ri(RawValues.length(CallFrame.memory(args), CallFrame.address(args, 0)));
     });
     library.function("getrawattr", args -> {
       args.arity(2);
-      Span out = args.scratch(1);
+      ValueSpan out = args.scratch(1);
       args.containers().tableGet(args, 0, args, 1, out, 0);
       args.rvalue(out, 0);
     });
@@ -108,8 +113,8 @@ public final class Builtins {
       if (args.type(0) != Type.STRING) {
         throw new IllegalArgumentException("require expects a module name string");
       }
-      Span out = args.scratch(1);
-      Slots.vm(args).modules().require(args.bits(0), Slots.address(out, 0));
+      ValueSpan out = args.scratch(1);
+      CallFrame.vm(args).modules().require(args.bits(0), CallFrame.address(out, 0));
       args.rvalue(out, 0);
     });
     library.function("print", args -> {
@@ -120,7 +125,7 @@ public final class Builtins {
         }
         text.append(args.operations().format(args, i));
       }
-      Slots.vm(args).output().accept(text.append('\n').toString());
+      CallFrame.vm(args).output().accept(text.append('\n').toString());
     });
     library.function("str", args -> {
       args.arity(1);
@@ -142,14 +147,14 @@ public final class Builtins {
       for (int i = 0; i < 2; i++) {
         Type type = args.type(i);
         boolean callable = type == Type.FUNCTION
-            || type == Type.EXTERNAL && Slots.vm(args).external().exportJava(args.bits(i)) instanceof HostAccess
-            || type == Type.TABLE && io.viki.elx.value.ElxTable.hook(
-            Slots.memory(args), args.bits(i), io.viki.elx.value.Metamethod.CALL.ordinal()) != 0;
+            || type == Type.EXTERNAL && CallFrame.vm(args).external().javaObject(args.bits(i)) instanceof HostAccess
+            || type == Type.TABLE && ElxTable.hook(
+            CallFrame.memory(args), args.bits(i), Metamethod.CALL.ordinal()) != 0;
         if (!callable) {
           throw new IllegalArgumentException("pcall argument " + i + " must be callable");
         }
       }
-      Span out = args.scratch(16), inputs = args.scratch(0);
+      ValueSpan out = args.scratch(16), inputs = args.scratch(0);
       try {
         int count = args.operations().call(args, 0, inputs, out);
         args.rb(true);
@@ -157,7 +162,7 @@ public final class Builtins {
           args.rvalue(out, i);
         }
       } catch (RuntimeException | AssertionError failure) {
-        Span table = args.scratch(1), pair = args.scratch(2);
+        ValueSpan table = args.scratch(1), pair = args.scratch(2);
         args.containers().newTable(table, 0, 2);
         pair.setString(0, "cause");
         pair.setString(1, failure.getClass().getSimpleName() + (failure.getMessage() == null ? "" : ": " + failure.getMessage()));
@@ -176,7 +181,7 @@ public final class Builtins {
         pair.setString(0, "stacktrace");
         pair.setString(1, trace.toString());
         args.containers().tableSet(table, 0, pair, 0, pair, 1);
-        Span handlerInputs = args.scratch(1);
+        ValueSpan handlerInputs = args.scratch(1);
         handlerInputs.copy(0, table, 0);
         int count = args.operations().call(args, 1, handlerInputs, out);
         args.rb(false);
@@ -193,12 +198,12 @@ public final class Builtins {
       if (step == 0) {
         throw new IllegalArgumentException("range step cannot be zero");
       }
-      long function = Slots.vm(args).function(new HostFunction() {
+      long function = CallFrame.vm(args).function(new NativeFunction() {
         private long current = start;
         private boolean exhausted;
 
         @Override
-        public void invoke(Call call) {
+        public void invoke(NativeCall call) {
           call.arity(0);
           if (exhausted || (step > 0 ? current >= stop : current <= stop)) {
             return;
@@ -218,32 +223,32 @@ public final class Builtins {
         throw new IllegalArgumentException("itr expects a list or table");
       }
       long container = args.bits(0);
-      var vm = Slots.vm(args);
-      long function = vm.function(new HostFunction() {
-        private final long version = type == Type.TABLE ? io.viki.elx.value.ElxTable.version(vm.memory(), container) : 0;
+      var vm = CallFrame.vm(args);
+      long function = vm.function(new NativeFunction() {
+        private final long version = type == Type.TABLE ? ElxTable.version(vm.memory(), container) : 0;
         private int index;
         private long cursor;
         private boolean exhausted;
 
         @Override
-        public void invoke(Call call) {
+        public void invoke(NativeCall call) {
           call.arity(0);
           if (exhausted) {
             return;
           }
-          Span out = call.scratch(type == Type.TABLE ? 4 : 1);
+          ValueSpan out = call.scratch(type == Type.TABLE ? 4 : 1);
           if (type == Type.LIST) {
             if (index == ElxList.size(vm.memory(), container)) {
               exhausted = true;
               return;
             }
-            ElxList.get(vm.memory(), container, index++, Slots.address(out, 0));
+            ElxList.get(vm.memory(), container, index++, CallFrame.address(out, 0));
             call.rvalue(out, 0);
           } else {
-            if (version != io.viki.elx.value.ElxTable.version(vm.memory(), container)) {
-              throw new java.util.ConcurrentModificationException("Table changed during iteration");
+            if (version != ElxTable.version(vm.memory(), container)) {
+              throw new ConcurrentModificationException("Table changed during iteration");
             }
-            io.viki.elx.value.ElxTable.next(vm.memory(), Slots.address(out, 0), container, cursor);
+            ElxTable.next(vm.memory(), CallFrame.address(out, 0), container, cursor);
             cursor = out.i(3);
             if (cursor == -1) {
               exhausted = true;
@@ -272,7 +277,7 @@ public final class Builtins {
     return library.freeze();
   }
 
-  private static long rangeArgument(Span args, int index) {
+  private static long rangeArgument(ValueSpan args, int index) {
     if (args.type(index) == Type.ULONG && args.bits(index) < 0) {
       throw new IllegalArgumentException("range arguments must fit a signed long");
     }

@@ -24,8 +24,8 @@
 
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Call;
-import io.viki.elx.lib.SimpleLibrary;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.lib.SymbolTable;
 
 import java.util.function.DoubleUnaryOperator;
 
@@ -48,7 +48,7 @@ public final class StdUtil {
    * @param name      function name
    * @param operation operation applied to the single argument
    */
-  public static void unaryDouble(SimpleLibrary library, String name, DoubleUnaryOperator operation) {
+  public static void unaryDouble(SymbolTable library, String name, DoubleUnaryOperator operation) {
     library.function(name, args -> {
       args.arity(1);
       args.rd(operation.applyAsDouble(args.d(0)));
@@ -62,7 +62,7 @@ public final class StdUtil {
    * @param minimum {@code true} for minimum, {@code false} for maximum
    * @throws IllegalArgumentException when no arguments are supplied
    */
-  public static void extreme(Call args, boolean minimum) {
+  public static void extreme(NativeCall args, boolean minimum) {
     if (args.size() == 0) {
       throw new IllegalArgumentException("min/max expects at least one number");
     }

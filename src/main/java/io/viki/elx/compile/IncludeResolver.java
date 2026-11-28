@@ -74,12 +74,20 @@ public interface IncludeResolver {
    */
   Source resolve(String includingSource, String requestedName) throws IOException;
 
-  /** Immutable content returned by an include resolver. */
+  /**
+   * Immutable include content and the source name used in diagnostics.
+   * Safe to publish to independent compilations; no file or stream remains open.
+   *
+   * @param name nonblank diagnostic source name
+   * @param text complete included source
+   */
   record Source(String name, String text) {
     /**
-     * Validates source metadata at the resolution boundary.
+     * Validates the resolved source boundary.
      *
-     * @throws NullPointerException if a component is null
+     * @param name nonblank diagnostic source name
+     * @param text complete source text
+     * @throws IllegalArgumentException if the source name is blank
      */
     public Source {
       Objects.requireNonNull(name, "name");

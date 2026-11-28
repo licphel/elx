@@ -1,9 +1,9 @@
 package io.viki.elx.lib.std;
 
 import io.viki.elx.lib.Builtins;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.Span;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.vm.VM;
 
 import java.io.IOException;
@@ -32,8 +32,8 @@ public final class IoStd {
    * @param vm owning VM, used for the output sink
    * @return frozen module library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.define("print", Objects.requireNonNull(Builtins.standard().resolve("print")).definition());
     library.function("readText", args -> {
       args.arity(1);
@@ -76,7 +76,7 @@ public final class IoStd {
       args.arity(1);
       try (Stream<Path> stream = Files.list(Path.of(args.s(0)))) {
         String[] names = stream.map(path -> path.getFileName().toString()).toArray(String[]::new);
-        Span result = args.scratch(1), item = args.scratch(1);
+        ValueSpan result = args.scratch(1), item = args.scratch(1);
         args.containers().newList(result, 0, names.length);
         for (String name : names) {
           item.setString(0, name);

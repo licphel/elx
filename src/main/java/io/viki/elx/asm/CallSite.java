@@ -24,6 +24,8 @@
 
 package io.viki.elx.asm;
 
+import io.viki.elx.lib.NativeCall;
+
 import java.util.List;
 
 /**
@@ -45,7 +47,7 @@ public record CallSite(List<String> names, List<ArgumentKind> kinds, int resultC
    * @param kinds argument source kinds aligned with {@code names}
    */
   public CallSite(List<String> names, List<ArgumentKind> kinds) {
-    this(names, kinds, io.viki.elx.lib.Call.MAX_RESULTS);
+    this(names, kinds, NativeCall.MAX_RESULTS);
   }
 
   /**
@@ -57,7 +59,7 @@ public record CallSite(List<String> names, List<ArgumentKind> kinds, int resultC
    * @throws IllegalArgumentException if the lists differ in size or a name does not match its kind
    */
   public CallSite {
-    if (resultCapacity < 0 || resultCapacity > io.viki.elx.lib.Call.MAX_RESULTS) {
+    if (resultCapacity < 0 || resultCapacity > NativeCall.MAX_RESULTS) {
       throw new IllegalArgumentException("Invalid result capacity: " + resultCapacity);
     }
     names = List.copyOf(names);
@@ -68,7 +70,7 @@ public record CallSite(List<String> names, List<ArgumentKind> kinds, int resultC
     for (int i = 0; i < names.size(); i++) {
       boolean requiresName = kinds.get(i) == ArgumentKind.NAMED;
       if (requiresName == names.get(i).isEmpty()) {
-        throw new IllegalArgumentException("Call argument name does not match its kind");
+        throw new IllegalArgumentException("NativeCall argument name does not match its kind");
       }
     }
   }

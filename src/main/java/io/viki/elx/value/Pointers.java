@@ -24,7 +24,7 @@
 
 package io.viki.elx.value;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.Memory;
 import io.viki.elx.memory.Slot;

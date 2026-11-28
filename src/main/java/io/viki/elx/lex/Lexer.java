@@ -24,8 +24,12 @@
 
 package io.viki.elx.lex;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
+import io.viki.elx.api.Tokenizer;
+
+import io.viki.elx.api.Token;
+
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigInteger;
@@ -87,10 +91,10 @@ public final class Lexer {
     source = other.source;
     tokens = other.tokens;
     origins = other.origins;
-    tokenizer = tokens == null ? new Tokenizer(source, other.current) : null;
-    index = Math.max(0, other.index - 2);
-    current = read();
-    next = read();
+    tokenizer = tokens == null ? new Tokenizer(Objects.requireNonNull(other.tokenizer)) : null;
+    index = other.index;
+    current = other.current;
+    next = other.next;
   }
 
   private Token.Span read() {
@@ -168,7 +172,7 @@ public final class Lexer {
    *
    * @param token expected token kind
    * @return consumed token span
-   * @throws SyntaxException if the current token has another kind
+   * @throws CompileException if the current token has another kind
    */
   public Token.Span require(Token token) {
     if (current.kind() != token) {
@@ -183,7 +187,7 @@ public final class Lexer {
    * @param message diagnostic message
    * @return exception ready to throw
    */
-  public SyntaxException error(String message) {
+  public CompileException error(String message) {
     return error(message, current);
   }
 
@@ -195,7 +199,7 @@ public final class Lexer {
    * @param token   span at which the error occurred
    * @return exception ready to throw
    */
-  public SyntaxException error(String message, Token.Span token) {
+  public CompileException error(String message, Token.Span token) {
     if (tokens != null && origins != null) {
       int low = 0, high = tokens.size() - 1;
       while (low <= high) {
@@ -206,11 +210,11 @@ public final class Lexer {
         } else if (offset > token.start()) {
           high = middle - 1;
         } else {
-          return new SyntaxException(message, origins.get(middle));
+          return new CompileException(message, origins.get(middle));
         }
       }
     }
-    return new SyntaxException(message, token);
+    return new CompileException(message, token);
   }
 
   /**
@@ -220,7 +224,7 @@ public final class Lexer {
    *
    * @param negative whether to negate the decoded magnitude
    * @return decoded number type and bits
-   * @throws SyntaxException if the literal is malformed or out of range
+   * @throws CompileException if the literal is malformed or out of range
    */
   public Number number(boolean negative) {
     Token.Span token = current;
@@ -261,7 +265,7 @@ public final class Lexer {
    * escapes and four-digit Unicode escapes.
    *
    * @return decoded Java string
-   * @throws SyntaxException if an escape is invalid or incomplete
+   * @throws CompileException if an escape is invalid or incomplete
    */
   public String string() {
     Token.Span token = require(Token.STRING);

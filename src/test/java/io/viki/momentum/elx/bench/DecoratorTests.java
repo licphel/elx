@@ -1,12 +1,13 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.SyntaxException;
-import io.viki.elx.Type;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.vm.Slots;
+import io.viki.elx.api.CompileException;
+import io.viki.elx.api.Type;
+import io.viki.elx.asm.Prototype;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.vm.CallFrame;
 import io.viki.elx.asm.Optimizer;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 
 /** Decorators share ordinary argument binding and declaration/expression semantics. */
@@ -62,8 +63,8 @@ public final class DecoratorTests {
     Compiler compiler=new Compiler();
     for(boolean nativeMemory:new boolean[]{false,true}) {
       for(int i=0;i<programs.length;i++) {
-        var raw=compiler.compileRaw("decorators.elx",programs[i],Library.EMPTY);
-        for(var image:new io.viki.elx.asm.Prototype[]{raw,Optimizer.optimize(raw)}) {
+        var raw=compiler.compileRaw("decorators.elx",programs[i],SymbolLibrary.EMPTY);
+        for(var image:new Prototype[]{raw,Optimizer.optimize(raw)}) {
           try(Bench.Runtime runtime=new Bench.Runtime(nativeMemory)) {
             int count=runtime.vm.execute(image);
             if(count!=1 || Slot.bits(runtime.memory,runtime.vm.results())!=expected[i])
@@ -72,11 +73,11 @@ public final class DecoratorTests {
         }
       }
     }
-    SimpleLibrary nativeLibrary = new SimpleLibrary().function("nativeWrap", call -> {
+    SymbolTable nativeLibrary = new SymbolTable().function("nativeWrap", call -> {
       call.arity(3);
       if (call.type(0) != Type.FUNCTION || call.i(1) != 7 || call.i(2) != 9)
         throw new AssertionError("Native decorator arguments");
-      Slots.vm(call).collect(true);
+      CallFrame.vm(call).collect(true);
       call.rarg(0);
     });
     for (boolean nativeMemory : new boolean[]{false,true}) {
@@ -90,7 +91,7 @@ public final class DecoratorTests {
     for(String bad:new String[]{"@", "@1 function f(){}", "@d local x=1;", "@d return 1;",
         "@d(a=1,2) function f(){}", "@d(**{},*[1]) function f(){}"}) {
       try {compiler.compile(bad);throw new AssertionError("Accepted invalid decorator: "+bad);}
-      catch(SyntaxException expectedFailure) { }
+      catch(CompileException expectedFailure) { }
     }
     System.out.println("ELX decorators: declarations, expressions, nesting, order, named/spread/variadic parameters passed across both backends");
   }

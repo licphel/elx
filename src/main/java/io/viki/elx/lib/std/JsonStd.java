@@ -1,10 +1,10 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.Type;
-import io.viki.elx.lib.Call;
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.Span;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.NativeCall;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.value.ContOp;
 import io.viki.elx.vm.VM;
 
@@ -21,11 +21,18 @@ public final class JsonStd {
   private JsonStd() {
   }
 
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  /**
+   * Builds the internal native definitions for strict JSON conversion between text and managed lists/tables.
+   * The returned frozen symbol library is linked into this VM's standard module source.
+   *
+   * @param vm owning interpreter; callbacks execute on its thread
+   * @return frozen native definitions for module linkage
+   */
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("parse", args -> {
       args.arity(1);
-      Span result = args.scratch(1);
+      ValueSpan result = args.scratch(1);
       Parser parser = new Parser(args, args.s(0));
       parser.value(result, 0, 0);
       parser.space();
@@ -44,12 +51,12 @@ public final class JsonStd {
   }
 
   private static final class Parser {
-    private final Call call;
+    private final NativeCall call;
     private final String text;
-    private final List<Span> levels = new ArrayList<>();
+    private final List<ValueSpan> levels = new ArrayList<>();
     private int at;
 
-    private Parser(Call call, String text) {
+    private Parser(NativeCall call, String text) {
       this.call = call;
       this.text = text;
     }
@@ -58,7 +65,7 @@ public final class JsonStd {
       return new IllegalArgumentException("JSON at character " + at + ": " + message);
     }
 
-    private Span level(int depth) {
+    private ValueSpan level(int depth) {
       while (levels.size() <= depth) {
         levels.add(call.scratch(2));
       }
@@ -90,7 +97,7 @@ public final class JsonStd {
       }
     }
 
-    private void value(Span out, int index, int depth) {
+    private void value(ValueSpan out, int index, int depth) {
       space();
       if (at == text.length()) {
         throw error("Expected a value");
@@ -106,7 +113,7 @@ public final class JsonStd {
       if (c == '[') {
         at++;
         call.containers().newList(out, index, 0);
-        Span item = level(depth);
+        ValueSpan item = level(depth);
         space();
         if (take(']')) {
           return;
@@ -125,7 +132,7 @@ public final class JsonStd {
       if (c == '{') {
         at++;
         call.containers().newTable(out, index, 0);
-        Span pair = level(depth);
+        ValueSpan pair = level(depth);
         space();
         if (take('}')) {
           return;
@@ -176,7 +183,7 @@ public final class JsonStd {
       }
     }
 
-    private void number(Span out, int index) {
+    private void number(ValueSpan out, int index) {
       int start = at;
       take('-');
       if (!take('0')) {
@@ -294,23 +301,23 @@ public final class JsonStd {
   }
 
   private static final class Writer {
-    private final Call call;
+    private final NativeCall call;
     private final StringBuilder text = new StringBuilder();
     private final Set<Long> ancestors = new HashSet<>();
-    private final List<Span> levels = new ArrayList<>();
+    private final List<ValueSpan> levels = new ArrayList<>();
 
-    private Writer(Call call) {
+    private Writer(NativeCall call) {
       this.call = call;
     }
 
-    private Span level(int depth) {
+    private ValueSpan level(int depth) {
       while (levels.size() <= depth) {
         levels.add(call.scratch(2));
       }
       return levels.get(depth);
     }
 
-    private void value(Span source, int index, int depth) {
+    private void value(ValueSpan source, int index, int depth) {
       Type type = source.type(index);
       switch (type) {
         case NULL -> text.append("null");
@@ -330,7 +337,7 @@ public final class JsonStd {
       }
     }
 
-    private void container(Span source, int index, int depth) {
+    private void container(ValueSpan source, int index, int depth) {
       if (depth >= MAX_DEPTH) {
         throw new IllegalArgumentException("JSON nesting exceeds " + MAX_DEPTH);
       }
@@ -338,7 +345,7 @@ public final class JsonStd {
       if (!ancestors.add(handle)) {
         throw new IllegalArgumentException("JSON cannot encode cyclic containers");
       }
-      Span item = level(depth);
+      ValueSpan item = level(depth);
       if (source.type(index) == Type.LIST) {
         text.append('[');
         int count = call.containers().listSize(source, index);

@@ -24,10 +24,10 @@
 
 package io.viki.elx.compile;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.*;
 import io.viki.elx.lex.Lexer;
-import io.viki.elx.lex.Token;
+import io.viki.elx.api.Token;
 import io.viki.elx.lib.*;
 import org.jspecify.annotations.Nullable;
 
@@ -146,7 +146,7 @@ public final class Compiler {
    * @return optimized script prototype
    */
   public Prototype compile(String source) {
-    return compile(source, Library.EMPTY);
+    return compile(source, SymbolLibrary.EMPTY);
   }
 
   /**
@@ -157,7 +157,7 @@ public final class Compiler {
    * @param library symbols and host functions visible to the script
    * @return optimized script prototype
    */
-  public Prototype compile(String source, Library library) {
+  public Prototype compile(String source, SymbolLibrary library) {
     return compile("<script>", source, library);
   }
 
@@ -169,7 +169,7 @@ public final class Compiler {
    * @param library    symbols and host functions visible to the script
    * @return optimized script prototype
    */
-  public Prototype compile(String sourceName, String source, Library library) {
+  public Prototype compile(String sourceName, String source, SymbolLibrary library) {
     return Optimizer.optimize(compileRaw(sourceName, source, library));
   }
 
@@ -178,32 +178,32 @@ public final class Compiler {
    *
    * @param source  ELX source text
    * @param library symbols and host functions visible to the script
-   * @param level   requested O0 or O1 image form
+   * @param level   requested optimization level; only O1 is implemented
    * @return prototype emitted at the requested level
    */
-  public Prototype compile(String source, Library library, Optimization level) {
+  public Prototype compile(String source, SymbolLibrary library, Optimization level) {
     return compile("<script>", source, library, level);
   }
 
   /**
    * Compiles a script with explicit source metadata and optimization level.
-   * O1 returns the fused image; O0 lowers integrated operations through the
-   * primitive instruction ABI.
+   * O1 returns the optimized register image. O0 is reserved and raises
+   * {@link UnsupportedOperationException} rather than selecting a second instruction path.
    *
    * @param sourceName name used in diagnostics and source-line metadata
    * @param source     ELX source text
    * @param library    symbols and host functions visible to the script
-   * @param level      requested O0 or O1 image form
+   * @param level      requested optimization level; only O1 is implemented
    * @return prototype emitted at the requested level
    */
-  public Prototype compile(String sourceName, String source, Library library, Optimization level) {
+  public Prototype compile(String sourceName, String source, SymbolLibrary library, Optimization level) {
     level.requireImplemented();
     Prototype image = compileRaw(sourceName, source, library);
     return Optimizer.optimize(image);
   }
 
   /**
-   * Compiles a script without optimization or O0 lowering. The image preserves
+   * Compiles a script before optimization. The image preserves
    * the compiler's direct instruction choices for tooling and differential
    * testing.
    *
@@ -212,7 +212,7 @@ public final class Compiler {
    * @param library    symbols and host functions visible to the script
    * @return unoptimized reference prototype
    */
-  public Prototype compileRaw(String sourceName, String source, Library library) {
+  public Prototype compileRaw(String sourceName, String source, SymbolLibrary library) {
     return compileRaw(sourceName, source, library, false);
   }
 
@@ -226,11 +226,11 @@ public final class Compiler {
    * @param library    symbols and host functions visible to the glue
    * @return optimized internal prototype
    */
-  public Prototype compileInternal(String sourceName, String source, Library library) {
+  public Prototype compileInternal(String sourceName, String source, SymbolLibrary library) {
     return Optimizer.optimize(compileRaw(sourceName, source, library, true));
   }
 
-  private Prototype compileRaw(String sourceName, String source, Library library, boolean internal) {
+  private Prototype compileRaw(String sourceName, String source, SymbolLibrary library, boolean internal) {
     Parser parser = new Parser(Preprocessor.lexer(sourceName, source, internal, includeResolver), library, null);
     parser.code.source(sourceName, "<script>");
     return parser.script();
@@ -243,7 +243,7 @@ public final class Compiler {
    * @return optimized function prototype
    */
   public Prototype compileFunction(String source) {
-    return compileFunction(source, Library.EMPTY);
+    return compileFunction(source, SymbolLibrary.EMPTY);
   }
 
   /**
@@ -253,7 +253,7 @@ public final class Compiler {
    * @param library symbols and host functions visible to the function
    * @return optimized function prototype
    */
-  public Prototype compileFunction(String source, Library library) {
+  public Prototype compileFunction(String source, SymbolLibrary library) {
     return compileFunction(source, library, Optimization.O1);
   }
 
@@ -264,15 +264,19 @@ public final class Compiler {
    *
    * @param source  function declaration, including the {@code function} keyword
    * @param library symbols and host functions visible to the function
-   * @param level   requested O0 or O1 image form
+   * @param level   requested optimization level; only O1 is implemented
    * @return function prototype emitted at the requested level
    */
-  public Prototype compileFunction(String source, Library library, Optimization level) {
+  public Prototype compileFunction(String source, SymbolLibrary library, Optimization level) {
     level.requireImplemented();
     Parser parser = new Parser(Preprocessor.lexer("<function>", source, false, includeResolver), library, null);
+    while (parser.lexer.match(Token.SEP)) {
+    }
     parser.lexer.require(Token.FUNCTION);
     @Nullable String name = parser.kind() == Token.IDENTIFIER ? parser.lexer.text(parser.lexer.advance()) : null;
     parser.function(name);
+    while (parser.lexer.match(Token.SEP)) {
+    }
     parser.lexer.require(Token.EOF);
     @Nullable Prototype result = parser.lastFunction;
     if (result == null) {
@@ -311,9 +315,9 @@ public final class Compiler {
   }
 
   private static final class Parser {
-    private static final int MAX_RESULTS = io.viki.elx.lib.Call.MAX_RESULTS;
+    private static final int MAX_RESULTS = NativeCall.MAX_RESULTS;
     private final Lexer lexer;
-    private final Library library;
+    private final SymbolLibrary library;
     private final @Nullable Parser parent;
     private final Assembler code = new Assembler();
     private final Map<String, Binding> captured = new HashMap<>();
@@ -324,7 +328,7 @@ public final class Compiler {
     private int locals, next, highWater = 1, parameters, pendingTypeClosers;
     private @Nullable Prototype lastFunction;
 
-    Parser(Lexer lexer, Library library, @Nullable Parser parent) {
+    Parser(Lexer lexer, SymbolLibrary library, @Nullable Parser parent) {
       this.lexer = lexer;
       this.library = library;
       this.parent = parent;
@@ -1173,6 +1177,16 @@ public final class Compiler {
         terminated = body.terminated();
         code.jump(done);
         code.bind(otherwise);
+        if (kind() == Token.SEP) {
+          Lexer lookahead = new Lexer(lexer);
+          while (lookahead.match(Token.SEP)) {
+          }
+          // Keep separators for the enclosing statement unless they lead to else.
+          if (lookahead.current().kind() == Token.ELSE) {
+            while (lexer.match(Token.SEP)) {
+            }
+          }
+        }
         if (!lexer.match(Token.ELSE)) {
           break;
         }
@@ -1786,7 +1800,7 @@ public final class Compiler {
       }
       lexer.require(Token.RIGHT_PAREN);
       if (args.size() > 255) {
-        throw lexer.error("Call argument count exceeds 255");
+        throw lexer.error("NativeCall argument count exceeds 255");
       }
       return new Arguments(args, names, kinds);
     }

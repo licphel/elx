@@ -25,7 +25,7 @@
 package io.viki.elx.lib;
 
 /**
- * Library entry containing an immutable Java string that is imported into the
+ * SymbolLibrary entry containing an immutable Java string that is imported into the
  * VM heap when linked.
  *
  * @param value text exposed to ELX code

@@ -24,7 +24,7 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 /** Primitive reference callback. Pointer roots carry Type.PTR; ordinary LONG values are not roots. */
 @FunctionalInterface

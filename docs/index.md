@@ -77,7 +77,7 @@ return twice(21)
 
 This script returns the integer `42`. A function can be declared inside another function and can refer to names in its surrounding scope. Newlines separate statements, and semicolons provide an alternative when several statements share a line.
 
-The host compiles source into a `Prototype` and executes it through a `Context`. The returned `Results` object keeps the returned values available until it is closed. [Running a script](java-api.md#running-a-script-and-reading-its-results) shows the complete Java call.
+The host compiles source into a `CompiledScript` and executes it through an API `Context`. The returned `Result` keeps its values available until closed. [Calling scripts](java-api.md#calls) shows the complete Java call.
 
 ## 1. Lexical conventions
 
@@ -122,7 +122,7 @@ Values have a concrete runtime type. Numbers, booleans, strings, lists, tables, 
 | Signed integer   | `byte`, `short`, `int`, `long`        | 8, 16, 32, or 64 bits.                                  |
 | Unsigned integer | `ubyte`, `ushort`, `uint`, `ulong`    | Explicit unsigned interpretation at the selected width. |
 | Floating point   | `float`, `double`                     | IEEE-754 single or double precision.                    |
-| Absence          | `void`, `null`                        | `void` is missing/default; `null` is an explicit value.  |
+| Absence          | `void`, `null`                        | `void` is missing/default; `null` is an explicit value. |
 | Managed value    | `string`, `list`, `table`, `function` | Heap-managed language values.                           |
 | Managed pointer  | `ptr`                                 | Checked handle created by address operations.           |
 | Host value       | `external`                            | Object owned by the host-side external heap.            |
@@ -320,7 +320,7 @@ Hook fields accept functions or `null`. The runtime caches hook slots when a tab
 
 ## 8. Errors and protected calls
 
-Compilation reports malformed source through `SyntaxException`, including source location information. Runtime errors unwind the current call and propagate to the caller. Java failures can carry a suppressed `ScriptTrace` containing script file names, functions, and line numbers.
+Compilation reports malformed source through `CompileException`, including source location information. Runtime errors unwind the current call and propagate to the caller. Java failures can carry a suppressed `ScriptTrace` containing script file names, functions, and line numbers.
 
 `throw(value)` formats its argument and raises a Java `RuntimeException`. `assert(condition[, message])` accepts a boolean condition. Passing `void` requires an explicit `bool(void)` conversion. It returns a true condition unchanged and raises `AssertionError` on false, using the optional ELX-formatted message or `assertion failed` by default.
 
@@ -336,39 +336,39 @@ Resolution starts with built-in modules. For other names, the loader asks host r
 
 A script module runs in the requesting VM and uses its global environment. Its first return value becomes the export. Returning zero values exports `true`, while explicitly returning `null` exports `null`. A cycle in active loads raises an error, and a failed load can be retried.
 
-`sys.unload(name)` removes a cached module and releases its loader root. The next request loads it again. Existing references retain their own lifetimes, so previously exported values can remain usable. Hosts can configure the directory and resolvers through `VM.modules()`, as described in the [Java API reference](java-api.md#module-loading).
+`sys.unload(name)` removes a cached module and releases its loader root. The next request loads it again. Existing references retain their own lifetimes, so previously exported values can remain usable. Hosts configure the directory and resolvers through Context.moduleDirectory/moduleResolver, as described in the [Java API reference](java-api.md).
 
 ## 10. Standard library
 
 Built-in functions are available by name. Standard modules are obtained with `require(name)`. The following signatures describe their accepted arguments and results.
 
-| Name                                      | Purpose                                                                                        |
-|-------------------------------------------|------------------------------------------------------------------------------------------------|
+| Name                                                              | Purpose                                                      |
+|-------------------------------------------------------------------|--------------------------------------------------------------|
 | `type`, numeric conversions, `str`, `len`, `hash`, `itr`, `range` | Inspect, convert, format, measure, hash, and iterate values. |
-| `assert`, `throw`, `pcall`                | Raise and handle runtime failures.                                                             |
-| `getrawattr`, `setrawattr`                | Read or write a table field without metamethod dispatch.                                       |
-| `getmetatable`, `setmetatable`            | Read or replace a table metatable.                                                             |
-| `referenceequal`                          | Compare managed references by identity.                                                        |
-| `print`, `require`                        | Use the VM output sink and module loader.                                                      |
+| `assert`, `throw`, `pcall`                                        | Raise and handle runtime failures.                           |
+| `getrawattr`, `setrawattr`                                        | Read or write a table field without metamethod dispatch.     |
+| `getmetatable`, `setmetatable`                                    | Read or replace a table metatable.                           |
+| `referenceequal`                                                  | Compare managed references by identity.                      |
+| `print`, `require`                                                | Use the VM output sink and module loader.                    |
 
 Standard modules are ELX scripts under `/std/`. Each declares its host primitives with `native` and assembles its public table from these bindings and script functions. The loader supplies the module's native definitions during compilation. Only the public script module is loaded and cached; native implementations are linked symbols with no separate runtime module table. Unloading a standard module releases both its image and its native-library loader roots. Values still referenced by scripts or pins remain alive.
 
-| Module | Exports |
-|--------|---------|
-| `list` | `copy`, `deepCopy`, `sort`, `reverse`, `insert`, `removeAt`, `remove`, `pop`, `push`, `clear`, `slice`, `concat`, `append`, `prepend`, `indexOf`, `lastIndexOf`, `contains`, `count`, `unique`, `flatten`, `zip`, `chunk`, `swap`, `fill`, `equals`, `isEmpty`, `size`, `empty`, `repeat`, `range`, `sum`, `min`, `max`. |
-| `table` | `create`, `get`, `set`, `remove`, `has`, `keys`, `values`, `entries`, `merge`, `mergeInto`, `clear`, `clone`, `inv`, `size`, `isEmpty`. |
-| `math` | `abs`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, `to_degrees`, `to_radians`, `pow`, `fmod`, `modf`, `min`, `max`, `pi`, `inf`. |
-| `str` | `charAt`, `codeAt`, `fromCode`, `toUpper`, `toLower`, `sub`, `trim`, `trimStart`, `trimEnd`, `contains`, `containsIgnoreCase`, `startsWith`, `endsWith`, `index`, `lastIndex`, `isSameIgnoreCase`, `replace`, `split`, `join`, `repeat`, `padStart`, `padEnd`, `format`. |
-| `io` | `print`, `readText`, `writeText`, `appendText`, `exists`, `delete`, `listDir`. |
-| `sys` | `env`, `unload`, `identity`. `env` is the same table exposed by the `env` keyword. |
-| `gc` | `collect`, `pin`, `unpin`. |
-| `util` | `encodeBase64`, `decodeBase64`, `time`, `date`, `genUuid`. |
-| `random` | `seed`, `rand`, `randl`, `randf`, `randd`, `randb`. |
-| `re` | `matches`, `find`, `findAll`, `replace`, `split`, `escape`; flags `caseInsensitive`, `multiline`, `dotAll`, `unicodeCase`. |
-| `path` | `normalize`, `absolute`, `isAbsolute`, `cwd`, `join`, `relative`, `parent`, `name`, `stem`, `extension`, `separator`. |
-| `json` | `parse`, `stringify`. |
-| `time` | `millis`, `nanos`, `date`, `parse`, `sleep`. |
-| `fmt` | `format`, `printf`, `interpolate`. |
+| Module   | Exports                                                                                                                                                                                                                                                                                                                  |
+|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `list`   | `copy`, `deepCopy`, `sort`, `reverse`, `insert`, `removeAt`, `remove`, `pop`, `push`, `clear`, `slice`, `concat`, `append`, `prepend`, `indexOf`, `lastIndexOf`, `contains`, `count`, `unique`, `flatten`, `zip`, `chunk`, `swap`, `fill`, `equals`, `isEmpty`, `size`, `empty`, `repeat`, `range`, `sum`, `min`, `max`. |
+| `table`  | `create`, `get`, `set`, `remove`, `has`, `keys`, `values`, `entries`, `merge`, `mergeInto`, `clear`, `clone`, `inv`, `size`, `isEmpty`.                                                                                                                                                                                  |
+| `math`   | `abs`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, `to_degrees`, `to_radians`, `pow`, `fmod`, `modf`, `min`, `max`, `pi`, `inf`.                                                                                                                                                 |
+| `str`    | `charAt`, `codeAt`, `fromCode`, `toUpper`, `toLower`, `sub`, `trim`, `trimStart`, `trimEnd`, `contains`, `containsIgnoreCase`, `startsWith`, `endsWith`, `index`, `lastIndex`, `isSameIgnoreCase`, `replace`, `split`, `join`, `repeat`, `padStart`, `padEnd`, `format`.                                                 |
+| `io`     | `print`, `readText`, `writeText`, `appendText`, `exists`, `delete`, `listDir`.                                                                                                                                                                                                                                           |
+| `sys`    | `env`, `unload`, `identity`. `env` is the same table exposed by the `env` keyword.                                                                                                                                                                                                                                       |
+| `gc`     | `collect`, `pin`, `unpin`.                                                                                                                                                                                                                                                                                               |
+| `util`   | `encodeBase64`, `decodeBase64`, `time`, `date`, `genUuid`.                                                                                                                                                                                                                                                               |
+| `random` | `seed`, `rand`, `randl`, `randf`, `randd`, `randb`.                                                                                                                                                                                                                                                                      |
+| `re`     | `matches`, `find`, `findAll`, `replace`, `split`, `escape`; flags `caseInsensitive`, `multiline`, `dotAll`, `unicodeCase`.                                                                                                                                                                                               |
+| `path`   | `normalize`, `absolute`, `isAbsolute`, `cwd`, `join`, `relative`, `parent`, `name`, `stem`, `extension`, `separator`.                                                                                                                                                                                                    |
+| `json`   | `parse`, `stringify`.                                                                                                                                                                                                                                                                                                    |
+| `time`   | `millis`, `nanos`, `date`, `parse`, `sleep`.                                                                                                                                                                                                                                                                             |
+| `fmt`    | `format`, `printf`, `interpolate`.                                                                                                                                                                                                                                                                                       |
 
 ### Numeric and conversion functions
 
@@ -426,23 +426,23 @@ The address operator `&location` creates a managed pointer to a writable locatio
 
 Pointers to stack locations carry frame-lifetime checks. Their handles can survive a function return, but accessing a location whose frame has ended raises an error. Keeping a pointer handle alive preserves the handle and its reachable owners. The pointed-to location still obeys its own lifetime.
 
-Use `gc.pin` for explicit script-side retention of a live non-stack pointer. Java callers use `Results.get(index)` or `Context.pin(name)` to acquire a `Pin<T>`. Both make ownership explicit, and the host releases the pin with `close()` when it has finished using the managed value.
+Use `gc.pin` for explicit script-side retention of a live non-stack pointer. Java callers use `Result.pin(index)` or `Context.pin(name)` to acquire a non-generic API Pin. Both make ownership explicit, and the host releases the pin with `close()` after use.
 
-The current collector keeps addresses stable. The pin contract also reserves the ability to support moving collection later. [Value lifetimes](java-api.md#value-lifetimes) explains the relationship between a context, returned results, and independently acquired pins.
+The current collector keeps addresses stable. The pin contract also reserves the ability to support moving collection later. [Value lifetimes](java-api.md#values-and-ownership) explains the relationship between a context, returned results, and independently acquired pins.
 
 ## 12. Host integration
 
-The Java embedding API has three main parts. `Compiler` turns source into a reusable `Prototype`. `Context` owns an executing runtime and returns `Results` from an execution. `Library` supplies named functions and constants that scripts can use.
+The Java embedding API is in io.viki.elx.api. Context compiles source into a reusable CompiledScript, owns the runtime, and returns an owned Result. Library supplies named Java functions and values that scripts can use.
 
-Application callbacks implement `HostFunction` and receive a borrowed `Call` view over indexed values. It provides the `Span` read/write operations, a separate append-only result window, and rooted scratch spans for temporary values. Java objects implement `HostAccess` and handle each `Metamethod` through one `elx_handle(Metamethod, Call)` method. `ExtHeap` remains available for low-level bridge customization. A library exposes functions by name, while a host object exposes behavior on its own instances.
+Application callbacks implement `HostFunction` and receive a borrowed `Call` with indexed Java-facing getters and `returns(values...)`. Internal values are acquired as owned `Pin` handles. Java objects implement `HostObject`; every operation reaches `elxHandle(Metamethod, Call)`, whose default dispatches GET, SET, and CALL to the corresponding convenience methods. `VoidValue.INSTANCE` represents the language's void value on the Java boundary. The supported Java integration contract is `io.viki.elx.api`; runtime implementation packages can change independently.
 
-The [Java API reference](java-api.md) covers compilation options, returned-value conversion, pin ownership, host callbacks, external-object adapters, module resolution, and execution controls.
+The [Java API reference](java-api.md) covers returned-value conversion, pin ownership, host callbacks, external-object adapters, module resolution, and execution controls.
 
 ## 13. VM and bytecode
 
 The compiler emits an immutable register-based `Prototype`. It stores instructions, constants, strings, nested functions, call-site metadata, and source line information. The linker resolves library symbols and assigns VM-local function handles.
 
-O1 is the implemented bytecode path. O0 is reserved as an optimization-level name but is currently unsupported; requesting it raises `UnsupportedOperationException`. Applications compile and load O1 images through the public compiler and runtime APIs, which manage VM-local bindings.
+O1 is the implemented bytecode path. O0 is reserved as an optimization-level name but is currently unsupported; requesting it raises `UnsupportedOperationException`. Applications use Context.compile and Context.execute; linking and VM-local bindings remain internal.
 
 The interpreter maintains tagged register windows, call frames, closure handles, result windows, an instruction budget, and GC safepoints. The optimizer performs bounded constant, copy, liveness, loop-invariant, and instruction-fusion rewrites while preserving address-taken locals and hook-visible operations. A call reserves only the result slots its consumers need, up to sixteen values. A function-valued loop iterable is called once per iteration; its first `void` result ends the loop, while `null` remains a yieldable value. A prototype may be linked into more than one VM, and each VM assigns independent local addresses.
 
@@ -475,7 +475,7 @@ ELX uses a table-oriented model, first-class functions, closures, metatables, an
 
 | Common convention                  | ELX rule                                               |
 |------------------------------------|--------------------------------------------------------|
-| Nil-like value                     | `null`                                                 |
+| Nil-like value                     | `null`, and `void` for undefined values                |
 | Keyword-delimited blocks           | Braced `{ ... }` blocks                                |
 | Not-equal operator                 | `!=`                                                   |
 | String concatenation               | `+` through string or metatable semantics              |

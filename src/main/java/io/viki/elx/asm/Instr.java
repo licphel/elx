@@ -24,7 +24,8 @@
 
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
+import io.viki.elx.lib.NativeCall;
 
 /**
  * Pure 32-bit instruction-word encoding and operand extraction.
@@ -196,7 +197,12 @@ public final class Instr {
     return relation.ordinal() | (branchFalse ? BRANCH_FALSE : 0);
   }
 
-  /** Encodes a language comparison relation without branch inversion. */
+  /**
+   * Encodes a comparison relation without branch inversion.
+   *
+   * @param relation language comparison relation
+   * @return packed comparison control word
+   */
   public static int control(Relation relation) {
     return control(relation, false);
   }
@@ -231,7 +237,7 @@ public final class Instr {
    */
   public static int callWindow(int arguments, int results) {
     u8(arguments);
-    if (results < 0 || results > io.viki.elx.lib.Call.MAX_RESULTS) {
+    if (results < 0 || results > NativeCall.MAX_RESULTS) {
       throw new IllegalArgumentException("Result capacity outside 0..16: " + results);
     }
     return arguments | results << 8;
@@ -281,7 +287,14 @@ public final class Instr {
     return control >>> 16 & 255;
   }
 
-  /** Internal operator dispatch control; distinct from comparison bytecode control. */
+  /**
+   * Encodes an internal operator request independently of comparison bytecode controls.
+   * The relation component is consulted only for a comparison operation.
+   *
+   * @param op semantic operator
+   * @param relation comparison relation
+   * @return packed operator and relation control word
+   */
   public static int operator(Op op, Relation relation) {
     return op.ordinal() | (relation.ordinal() << 8);
   }

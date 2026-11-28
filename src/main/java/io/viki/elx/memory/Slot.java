@@ -24,7 +24,7 @@
 
 package io.viki.elx.memory;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 
 /**
  * Value ABI: type at 0, flags at 1, six reserved padding bytes, payload at 8.

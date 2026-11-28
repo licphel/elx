@@ -24,7 +24,7 @@
 
 package io.viki.elx.value;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Op;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.Memory;
@@ -188,7 +188,7 @@ public final class ElxList {
   /**
    * Removes every element from a list without shrinking its backing region.
    *
-   * <p>Slots are cleared to {@link Type#NULL} so the collector does not retain
+   * <p>CallFrame are cleared to {@link Type#NULL} so the collector does not retain
    * elements that are no longer logically present.</p>
    *
    * @param heap owning ELX heap

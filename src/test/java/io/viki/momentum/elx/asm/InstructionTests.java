@@ -1,6 +1,6 @@
 package io.viki.elx.asm;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import java.util.Objects;
 
 /** O1 encoding/relocation and rejection of malformed constant, branch and call windows. */

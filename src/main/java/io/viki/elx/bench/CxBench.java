@@ -27,7 +27,7 @@ package io.viki.elx.bench;
 import io.viki.elx.asm.Optimizer;
 import io.viki.elx.asm.Prototype;
 import io.viki.elx.compile.Compiler;
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.memory.Slot;
 
 import java.util.Arrays;
@@ -62,7 +62,7 @@ final class CxBench {
   }
 
   private static void run(String name, String source, long expected) {
-    Prototype raw = new Compiler().compileRaw(name, source.replace("$N", Integer.toString(ITERATIONS)), Library.EMPTY);
+    Prototype raw = new Compiler().compileRaw(name, source.replace("$N", Integer.toString(ITERATIONS)), SymbolLibrary.EMPTY);
     measure(name + " raw", raw, expected);
     Prototype o1 = Optimizer.optimize(raw);
     measure(name + " O1", o1, expected);

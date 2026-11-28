@@ -1,8 +1,8 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.lib.Span;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.lib.ValueSpan;
 import io.viki.elx.vm.VM;
 
 import java.util.Locale;
@@ -30,8 +30,8 @@ public final class StrStd {
    * @param vm owning VM (unused by current operations, kept for signature symmetry)
    * @return frozen module library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
 
     library.function("charAt", args -> {
       args.arity(2);
@@ -147,7 +147,7 @@ public final class StrStd {
         throw new IllegalArgumentException("split separator must not be empty");
       }
       String[] parts = text.split(Pattern.quote(separator), -1);
-      Span result = args.scratch(1), item = args.scratch(1);
+      ValueSpan result = args.scratch(1), item = args.scratch(1);
       args.containers().newList(result, 0, parts.length);
       for (String part : parts) {
         item.setString(0, part);

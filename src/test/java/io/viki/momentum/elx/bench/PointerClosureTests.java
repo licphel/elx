@@ -1,6 +1,6 @@
 package io.viki.elx.bench;
 
-import io.viki.elx.SyntaxException;
+import io.viki.elx.api.CompileException;
 import io.viki.elx.compile.Compiler;
 import io.viki.elx.memory.Slot;
 
@@ -18,20 +18,20 @@ public final class PointerClosureTests {
       try (Bench.Runtime runtime = new Bench.Runtime(nativeMemory)) {
         escapedLocalPointer(runtime, false);
         escapedLocalPointer(runtime, true);
-        failure(runtime, SyntaxException.class, "local function make(){local v=0;return function(){local vptr=&v;return (*vptr)++;}};"
+        failure(runtime, CompileException.class, "local function make(){local v=0;return function(){local vptr=&v;return (*vptr)++;}};"
             + "local f=make();return f(),f(),f()", "captured variable");
-        failure(runtime, SyntaxException.class, "local function make(){local v=0;return function(){local p=&v;"
+        failure(runtime, CompileException.class, "local function make(){local v=0;return function(){local p=&v;"
             + "require('gc').collect();return ++(*p);}};local f=make();return f(),f()", "captured variable");
-        failure(runtime, SyntaxException.class, "local function make(){local v=41;return function(){return &v;}};"
+        failure(runtime, CompileException.class, "local function make(){local v=41;return function(){return &v;}};"
             + "local f=make();local p=f();f=void;require('gc').collect();return (*p)++,*p", "captured variable");
-        failure(runtime, SyntaxException.class, "local function make(){local v=7;return function(){return &v;}};"
+        failure(runtime, CompileException.class, "local function make(){local v=7;return function(){return &v;}};"
             + "local a=make();local b=make();local p=a();local q=a();local r=b();"
             + "*p=11;return *q,*r", "captured variable");
-        failure(runtime, SyntaxException.class, "local v=0;local f=function(){local p=&v;return (*p)++;};"
+        failure(runtime, CompileException.class, "local v=0;local f=function(){local p=&v;return (*p)++;};"
             + "v=10;return f(),f(),v", "captured variable");
         expect(runtime, "local v=1;local p=&v;local f=function(){return (*p)++;};"
             + "return f(),f(),v", 1, 2, 3);
-        failure(runtime, SyntaxException.class, "local function make(){local v=0;return function(){return function(){"
+        failure(runtime, CompileException.class, "local function make(){local v=0;return function(){return function(){"
             + "local p=&v;return (*p)++;};};};local outer=make();local inner=outer();"
             + "outer=void;require('gc').collect();return inner(),inner()", "captured variable");
         expect(runtime, "local v=5;local p=&v;return (*p)++,++(*p),(*p)--,--(*p),v", 5, 7, 7, 5, 5);
@@ -45,8 +45,8 @@ public final class PointerClosureTests {
             + "return function(){return (*p)++;};};local f=make();return f()", "returned local frame");
         failure(runtime, IllegalArgumentException.class, "local v=0;local f=function(){"
             + "return (*v)++;};return f()", "dereference");
-        failure(runtime, SyntaxException.class, "local v=0;return &(v+1)", "assign");
-        failure(runtime, SyntaxException.class, "return &1", "assign");
+        failure(runtime, CompileException.class, "local v=0;return &(v+1)", "assign");
+        failure(runtime, CompileException.class, "return &1", "assign");
         checks++;
         if (runtime.registers.depth() != 0) throw new AssertionError("Pointer failure leaked a register frame");
       }

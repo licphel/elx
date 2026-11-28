@@ -1,254 +1,274 @@
----
-title: ELX Java API
----
-
-# ELX Java API
-
-The Java API lets an application compile scripts, run them in an isolated runtime, and supply application-specific behavior. Start with `Compiler` and `Context`. Use the lower-level VM and slot interfaces when implementing adapters or working with managed containers.
-
-[Language manual](index.md)
-
-## Contents
-
-- [Running a script and reading its results](#running-a-script-and-reading-its-results)
-- [Runtime ownership](#runtime-ownership)
-- [Compilation](#compilation)
-- [Results](#results)
-- [Value lifetimes](#value-lifetimes)
-- [Java value conversion and null](#java-value-conversion-and-null)
-- [Globals and arguments](#globals-and-arguments)
-- [Host functions and libraries](#host-functions-and-libraries)
-- [External object adapters](#external-object-adapters)
-- [Module loading](#module-loading)
-- [Execution controls and diagnostics](#execution-controls-and-diagnostics)
-- [API map](#api-map)
-
-## Running a script and reading its results
-
-Compile the source into a `Prototype`, execute it with a `Context`, and read each returned value through a `Pin<T>`. The context, returned results, and acquired pins each have their own ownership. Try-with-resources closes them in the reverse order of their declaration.
-
-```
-import io.viki.elx.Context;
-import io.viki.elx.Results;
-import io.viki.elx.asm.Prototype;
-import io.viki.elx.compile.Compiler;
-import io.viki.elx.memory.Pin;
-
-Prototype image = new Compiler().compile("return 42, 'hello'");
-try (Context context = Context.open();
-     Results results = context.execute(image);
-     Pin<Long> number = results.get(0);
-     Pin<String> text = results.get(1)) {
-  System.out.println(number.get());
-  System.out.println(text.get());
-}
-```
-
-This prints `42` and `hello`. ELX integer values export as Java `Long`, including a script literal whose ELX type is `int`. `results.type(index)` reports the original ELX type when that distinction matters.
-
-`Pin.get()` exposes the Java representation of the captured value. Explicit ELX `null` becomes Java `null`; ELX `void` becomes `VoidValue.INSTANCE`. Code that needs a primitive Java value checks or otherwise establishes the result's type before unboxing it.
-
-## Runtime ownership
-
-`Context.open()` constructs one VM with managed memory, register storage, and an external-object heap. Each context has its own globals, module cache, and linked function handles. A context is confined to its executing thread. Host callbacks may re-enter that same context synchronously.
-
-`Context.open()` installs the default external heap. Java objects that implement `HostAccess` are dispatched automatically, so the ordinary path needs no heap subclass. `Context.open(factory)` remains available for low-level `ExtHeap` extensions that need to control handle storage or override the raw bridge.
-
-`Context.close()` closes the VM, register storage, external heap, managed heap, and memory. Heap-backed pins become invalid when their owning context closes. Release results and pins as soon as their values are no longer needed, and close the context after the application's last runtime operation.
-
-Applications using the low-level `VM(ElxHeap, ExtHeap, JavaRegs)` constructor own those supporting resources themselves. `Context` provides the coordinated ownership for the common case.
-
-## Compilation
-
-`Compiler.compile(source)` returns a script `Prototype` using the default O1 optimizer. Compilation creates code and metadata, and execution instantiates the script's values in a particular VM. Reuse a prototype for repeated execution instead of recompiling the same source for each call.
-
-| Entry point                                    | Use                                                                           |
-|------------------------------------------------|-------------------------------------------------------------------------------|
-| `compile(source)`                              | Compile source with built-ins and an empty application library.               |
-| `compile(source, library)`                     | Also resolve names from an application library.                               |
-| `compile(sourceName, source, library)`         | Retain a meaningful file or resource name for diagnostics.                    |
-| `compile(sourceName, source, library, level)`  | Request an optimization level; currently only O1 is implemented.              |
-| `compileFunction(source, library)`             | Compile a single function expression for direct invocation.                   |
-| `compileRaw(sourceName, source, library)`      | Inspect the compiler's direct instruction output.                             |
-| `compileInternal(sourceName, source, library)` | Compile optimized host-generated glue that may use underscore-prefixed names. |
-
-A prototype carries instructions, constants, nested function prototypes, signature information, and source locations. It can be loaded into multiple VMs. Each VM gives loaded code its own handles and addresses.
-
-O1 is the supported execution form. Requesting O0 throws `UnsupportedOperationException`; the level remains reserved for future work. `compileRaw` returns direct O1 instruction selection without the optimization pass, which is useful for tooling and differential checks.
-
-The compiler resolves local and captured names first, then application-library symbols and built-ins, and finally unresolved names through the global environment. Consequently, adding an entry to `env` changes global lookups, while a name already bound to a library symbol keeps its compiled binding.
-
-The VM and host-library paths share one semantic facade, `ValueOperations`. Its arithmetic methods accept the bytecode `Op` directly, and comparisons accept `Instr.Relation`; there is no second unary/binary operation enum to translate at the host boundary. Numeric fast paths and the general fallback use the same promotion, NaN, `void`, string, container, and metamethod rules. Named and spread calls carry a `CallSite.resultCapacity` from zero through sixteen, so the compiler and VM can avoid materializing unused return slots.
-
-## Results
-
-`Context.execute(image)` returns a caller-owned `Results` object. Its indexed values are a snapshot of that invocation's return slots, retained independently of the VM's temporary return window. Later execution and collection leave those slots available until the results object is closed.
-
-| Method        | Behavior                                                                                            |
-|---------------|-----------------------------------------------------------------------------------------------------|
-| `size()`      | Return the captured number of values, from zero through sixteen. Available after close as metadata. |
-| `type(index)` | Read the captured ELX type at a zero-based index.                                                   |
-| `get(index)`  | Acquire a new, independently owned `Pin<T>` for that value.                                         |
-| `close()`     | Release the snapshot's roots. Repeated calls are harmless.                                          |
-
-A bare `return` has size zero. `return null` has size one and type `Type.NULL`; a returned `void` has type `Type.VOID`. Reading an index outside `0` through `size()-1` raises `IndexOutOfBoundsException`. Indexed access after closing results or their context raises `IllegalStateException`.
-
-`get(index)` creates a fresh pin on each call. A caller that keeps two pins owns and closes both. Closing `Results` leaves already acquired pins alive, so an application can retain selected values and promptly release the rest of a result set.
-
-The snapshot copies values and references, rather than recursively copying containers. Mutating a returned table or list through another reference changes the same container. Capturing results takes O(n) time and storage for n return values. Indexed access and pin acquisition take constant time. Exporting a string through `Pin.get()` decodes its contents and takes time proportional to the string length.
-
-The generic `T` describes the Java representation expected by the caller. It provides compile-time convenience through an unchecked boundary. It performs no numeric conversion and does not validate that a chosen Java class matches the script result. Inspect `type(index)` when the result type depends on script input.
-
-The `Context.execute(image, args, count)` and `execute(function, args, count)` overloads accept a contiguous window of input slots. The latter calls an already loaded VM-local function handle. Both return the same owned results representation.
-
-## Value lifetimes
-
-A result snapshot retains all of its returned managed values. Each pin acquired from it retains its selected value separately. A managed value remains reachable while at least one applicable owner retains it, subject to the owning context staying open.
-
-| Owner or view                | Lifetime                                                                            |
-|------------------------------|-------------------------------------------------------------------------------------|
-| `Results`                    | Snapshot slots and their reachable values remain rooted until `close()`.            |
-| Managed or external `Pin<T>` | Its allocation remains strongly pinned until that pin closes or its context closes. |
-| `Pin.Primitive<T>`           | An independently copied Java value. Closing it has no effect on its contents.       |
-| `VM.results()`               | Borrowed slot window, overwritten by the next invocation at the same depth.         |
-| Callback `Call` and `Span`   | Borrowed inputs, rooted scratch slots, and results for that callback invocation.    |
-
-`Pin.get()` exports the current representation. `isAlive()` checks the pin's liveness, `isPrimitive()` identifies independently copied values, and `close()` releases the hold. `unpin()` is an alias for `close()`.
-
-A closed heap-backed pin throws on access. A primitive pin remains readable because its value is already independent of the runtime. These behaviors also apply to primitive pins containing `null`.
-
-A pin to a string roots the managed string and exports a Java `String` on access. The exported Java string has its ordinary Java lifetime. Pins for lists, tables, functions, and managed pointers expose VM-local `Long` handles. Use the corresponding value or VM operations while holding the pin to work with those handles.
-
-Pinning preserves an allocation's lifetime. A pointer to a stack variable still carries the lifetime of that stack frame, so retaining its handle does not extend the variable's lifetime after the frame returns.
-
-The low-level heap supports `PinMode.STRONG`, `WEAK`, and `NEVER`. Strong pins retain allocations through collection. Weak pins retain them through normal collection but allow reclamation under pressure. Observation pins use `NEVER` and track liveness without retaining an allocation. `Results.get` and `Context.pin` use strong pins for host ownership.
-
-## Java value conversion and null
-
-`ExtHeap.importJava(destination, value)` writes a Java value into an ELX slot. `exportValue(address)` reads a typed slot and converts it back to Java.
-
-| Java input                         | ELX type                     | Java output through slot export or a result pin |
-|------------------------------------|------------------------------|-------------------------------------------------|
-| `VoidValue.INSTANCE`               | `VOID`                       | `VoidValue.INSTANCE`                            |
-| `null`                             | `NULL`                       | `null`                                          |
-| `Boolean`                          | `BOOL`                       | `Boolean`                                       |
-| `Byte`, `Short`, `Integer`, `Long` | Matching signed integer type | `Long`                                          |
-| `Float`                            | `FLOAT`                      | `Float`                                         |
-| `Double`                           | `DOUBLE`                     | `Double`                                        |
-| `String`                           | `STRING`                     | `String`                                        |
-| Other non-null object              | `EXTERNAL`                   | The original object through the external heap.  |
-
-Unsigned ELX integers also export as `Long`. Values fitting the positive Java range keep that numeric value. An `ulong` above `Long.MAX_VALUE` retains its 64 payload bits, so applications needing the unsigned magnitude must interpret those bits as unsigned.
-
-Java `null` is a normal conversion input. Import writes `Type.NULL` with a zero payload and allocates no external object. Export recognizes `Type.NULL` and returns Java `null` directly. `VoidValue.INSTANCE` is the Java representation of ELX `Type.VOID`, and importing that singleton writes the void tag. The raw `ExtHeap.add(Object)` operation registers a non-null object by identity. Nullable application values enter through `importJava`, which selects the correct type before object registration.
-
-A callback can use `Call.ro(null)` to return an explicit ELX null and `Call.o(index)` to read one as Java null. Use `Call.rv()` to return ELX void; `Call.o(index)` and `Pin.get()` export it as `VoidValue.INSTANCE`. An external-field adapter can pass a nullable field value to `Span.setObject` and receive null through `Span.o` when a script assigns null to that field. Explicit `null` remains distinct from `void`, which represents an absent or unspecified value.
-
-`Results.get(index)` and `Context.pin(name)` return a pin object even for explicit null. That pin is a `Pin.Primitive` containing Java null. A missing global has type `Type.VOID`, distinct from an explicitly stored `null`.
-
-`exportValue` supports primitives, strings, managed pointer payloads, and external handles. Lists, tables, and functions are accessed through their managed APIs. `Results.get` and `Context.pin` root those managed values and expose their handles, making ownership explicit while using those APIs.
-
-## Globals and arguments
-
-The script's `env` keyword and `VM.globals()` refer to the same global table. `VM.setGlobal(name, slot)` copies a value into that table, and `getGlobal(name, destination)` copies it into a supplied slot. `Context.pin(name)` directly acquires a pin for a global when Java needs to inspect or retain it. Script table mutation and membership use `table.remove(t, key)` and `table.has(t, key)`.
-
-For writing globals or passing low-level arguments, allocate temporary slot storage from `vm.heap().arena()`. Import Java values with `vm.external().importJava(slot, value)`, then pass the slots to the chosen VM or context operation. Release the temporary storage with `arena.free(address)` in a `finally` block.
-
-A slot occupies `Slot.SIZE` bytes. Use `Slot.address(base, index)` to select a zero-based slot, `Slot.type(memory, slot)` to inspect its type, and `Slot.bits(memory, slot)` to read its raw payload. Floating-point payloads contain encoded bits. Conversion helpers decode them into Java numeric values.
-
-Arena storage owns bytes, while typed runtime roots keep managed references reachable. Keep source references rooted if a low-level integration retains temporary slots across execution or collection. `Results` and pins supply that ownership for returned values.
-
-A function can be compiled with `compileFunction`, loaded with `vm.load(image)`, and invoked with the argument-window overload. Handles belong to the VM that loaded them. The same prototype can be loaded elsewhere to obtain a handle for that other VM.
-
-## Host functions and libraries
-
-A `Library` supplies compile-time named definitions. `SimpleLibrary` is the mutable builder. It accepts compiled functions, `HostFunction` callbacks, typed constants, and strings. Finish construction with `freeze()`. Linking also freezes a library, and frozen definitions can be reused by independent runtimes.
-
-```
-SimpleLibrary library = new SimpleLibrary()
-    .function("add", call -> {
-      call.arity(2);
-      call.rl(Math.addExact(call.i(0), call.i(1)));
-    })
-    .freeze();
-Prototype image = new Compiler().compile("return add(2, 3)", library);
-```
-
-`HostFunction` is a functional interface with `void invoke(Call call)`. The call view borrows the arguments and a separate result window. Typed reads (`i`, `d`, and `b`) require the corresponding value type and reject `void`. Use `operations().convert(...)` to explicitly obtain a target type's default value from `void`. Results are appended with `r`, `rs`, or `ro`; the callback's Java return value is not used. The short scalar methods are `rn`, `rbyte`, `rshort`, `ri`, `rl`, `rf`, `rd`, and `rb`. `rarg(index)` copies one input, and `rvalue(span, index)` copies from another live span. A callback may append up to sixteen results.
-
-A `HostFunction` can also serve as a script decorator. `@wrap(a, b)` invokes the linked function with the original function in slot zero, followed by the explicit arguments. Return that slot with `rarg(0)` for an identity decorator, or return another function value to wrap behavior. Captured values retained by the wrapper follow the usual tracing and pin rules. Argument binding follows ordinary calls, including the requirement for a script signature when using named arguments.
-
-`Call` extends `Span`. Use `size()` and `arity()` for input counts; `type(index)` and `bits(index)` inspect tagged values. `i`, `d`, and `b` read checked numeric or boolean values, `s` exports a string, and `o` converts a slot to a Java value, including explicit null. `set`, `setString`, and `setObject` write values into the borrowed window. `scratch(size)` supplies a zero-initialized, GC-rooted temporary span that remains valid through the callback, including nested script calls. `returnedCount()` reports how many values have been appended.
-
-`Span.operations()` exposes language arithmetic, comparison, conversion, indexing, calls, formatting, and semantic hashing. Arithmetic methods accept the bytecode `Op` directly, such as `binary(Op.ADD, ...)` and `unary(Op.NEG, ...)`. Comparisons use `Instr.Relation`. These paths share the VM's promotion and metamethod rules. The semantic `hash` operation requires an integer result. `Span.containers()` exposes raw list/table storage operations without invoking metamethods. Its `TableCursor` copies keys to a destination span, keeps the table rooted, and detects structural changes. These APIs let native libraries implement algorithms without exposing slot addresses or boxing each value. All callback views are borrowed, thread-confined, and must not be retained.
-
-An exception thrown by a callback propagates through the script call and gains script trace information when available. If callback state retains ELX handles, implement `HostFunction.trace(HeapVisitor)` and visit those references so the collector can keep them alive.
-
-A callback can synchronously call `context.execute(...)` again. Each invocation depth has its own borrowed VM result window, and the context adapter snapshots the returned slots before exposing them as `Results`. Shared callback objects still need application-managed synchronization if multiple runtimes use them from different threads.
-
-## External object adapters
-
-Implement `HostAccess` on a Java object and pass it through `Span.setObject` or the external heap's `importJava`. The default `ExtHeap` sends every operation through `elx_handle(Metamethod, Call)`. The arguments use a canonical indexed layout instead of a separate member-name channel: GET receives `self, key`; SET receives `self, key, value`; CALL receives `self` followed by explicit arguments. Unary operations receive their operand, binary operations receive left and right in source order, and STR, BOOL, and GC receive `self`.
-
-`Metamethod` covers arithmetic, comparisons, `get`, `set`, `call`, `init`, `str`, `inc`, `dec`, `gc`, and `hash`. ELX table metatables use the lowercase names `add`, `sub`, `mul`, `div`, `mod`, `and`, `or`, `xor`, `shl`, `shr`, `ushr`, `pos`, `neg`, `inv`, `not`, `bool`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `get`, `set`, `call`, `init`, `str`, `inc`, `dec`, `gc`, and `hash`. The default handler is empty, so an adapter implements only the behavior it owns. A result-producing handler appends a value through `Call`. An empty scalar-result hook means that the operation is unavailable; appending an explicit `null` counts as a handled result. SET, INIT, and GC hooks may complete without results. `hash` must append exactly one integer value.
-
-This adapter exposes one readable and writable property:
-
-```
-final class Settings implements HostAccess {
-  private long value;
-
-  @Override public void elx_handle(Metamethod method, Call args) {
-    if (method == Metamethod.GET && args.type(1) == Type.STRING && args.s(1).equals("value")) args.rl(value);
-    if (method == Metamethod.SET && args.type(1) == Type.STRING && args.s(1).equals("value")) value = args.i(2);
+# Embedding ELX in Java
+
+The Java integration API is `io.viki.elx.api`. A `Context` owns an independent runtime, including its globals, heap, module cache, and Java adapters. Compile source into a `CompiledScript`, execute it for a `Result`, and use `Pin` when a script value needs to survive beyond that result.
+
+- [Setup and API boundary](#setup-and-api-boundary)
+- [Compile and execute](#compile-and-execute)
+- [Calls](#calls)
+- [Values and ownership](#values-and-ownership)
+- [Tables and lists](#tables-and-lists)
+- [Java functions](#java-functions)
+- [Java objects and metamethods](#java-objects-and-metamethods)
+- [Libraries and native declarations](#libraries-and-native-declarations)
+- [Modules](#modules)
+- [Execution controls and failures](#execution-controls-and-failures)
+- [Editor integration](#editor-integration)
+- [Migration](java-api-migration.md)
+
+## Setup and API boundary
+
+ELX targets Java 17 and is distributed as a normal jar. Integrations use `io.viki.elx.api`. Compiler, bytecode, memory, native ABI, and interpreter packages remain implementation details whose public Java visibility enables cooperation inside ELX. There is no JPMS descriptor or runtime package-export restriction.
+
+The public Context uses Java-backed storage. Internal tests of the native-memory backend use the Java 17 FFM incubator with `--add-modules=jdk.incubator.foreign --enable-native-access=ALL-UNNAMED`. Applications do not select heaps or allocate register frames through the embedding API. FastUtil is a runtime dependency; JSpecify supplies compile-time nullability annotations.
+
+## Compile and execute
+
+```java
+import io.viki.elx.api.CompiledScript;
+import io.viki.elx.api.Context;
+import io.viki.elx.api.Result;
+
+try (Context context = Context.open()) {
+  CompiledScript script = context.compile("prices.elx", "return 6 * 7");
+  try (Result result = context.execute(script)) {
+    int total = result.getInt(0);
   }
 }
 ```
 
-`HostAccess` objects work with `Context.open()` and do not depend on the external heap class. Implement `elx_trace(HeapVisitor)` when the object retains ELX handles. Handle `Metamethod.GC` in `elx_handle` when the external value is reclaimed and the adapter must release an owned resource. `ExtHeap` subclassing remains the lower-level escape hatch for custom handle storage or raw bridge behavior.
+`compile(sourceName, source)` uses the source name in diagnostics and script traces. Compilation does not execute the source. `execute` runs it in the Context's current global environment, so global assignments remain visible to subsequent executions. `eval(source)` combines compilation and execution.
 
-External objects use Java reference identity. Importing the same live object reuses its handle. A nullable Java field value maps to explicit ELX `null`; it remains distinct from an absent value represented by `void`.
+`CompiledScript` contains code without live runtime values. It can be retained after its compiling Context closes, reused in another Context, and safely published between threads. Each executing Context supplies its own globals and heap. Native declarations bind Java callback definitions during compilation, so a compiled script may retain those callback objects. Shared callback state must be safe for the threads that execute it.
 
-## Module loading
+`compileHost(sourceName, source)` accepts reserved underscore-prefixed names for trusted generated glue. Ordinary application scripts use `compile`. Both paths execute with the same runtime capabilities.
 
-`context.vm().modules()` exposes the per-VM `Modules` loader. `directory(path)` selects the filesystem base for script modules. `addHandler(resolver)` appends a host resolver to the ordered resolver list.
+A Context is thread-confined. Synchronous script → Java → script reentry on its owning thread is supported. Independent Contexts can execute on different threads. The runtime does not synchronize application callbacks or shared Java objects on their behalf.
 
-A `ModuleResolver` returns `ModuleResolver.Source` for a handled name and null to let the loader try its next source. The source contains a diagnostic name, script text, and a library. The two-argument source constructor uses an empty application library. This resolver-level null means “continue searching” and is separate from an ELX module that successfully exports null.
+## Calls
 
-A source library also supplies native declarations. Register a callback with `library.function("host.log", callback)` and compile a script containing `native function host.log(message: string);`. The compiler checks that the named definition exists and is callable. Constants registered through `constant` or `text` use value declarations such as `native threshold: int;`. A qualified native name is bound directly and does not require a runtime `host` table. Compiled functions and constants continue through the existing per-VM linker, so symbols contain no addresses from another VM.
+A named function declaration must execute before Java can find it in the Context's globals. Call its current global binding through `context.call(name, arguments)`, or retain a function Pin and invoke that exact value later.
 
-Bundled standard modules use this same compile-time binding path. Their public ELX tables combine native bindings with script implementations. The standard-module loader owns its supplied native library and drops that library's loader root on unload; libraries supplied by application resolvers remain under the application's ownership.
+```java
+import io.viki.elx.api.Call;
+import io.viki.elx.api.Pin;
 
-Built-in modules are resolved first. Other requests try registered resolvers, then files under the configured directory, then bundled `/elx/` resources. A successful result is cached by the requested name. Script modules execute in the requesting VM and share its globals.
+try (Context context = Context.open()) {
+  try (Result ignored = context.eval("function add(a, b, c=3) { return a+b+c }")) {
+  }
+  try (Pin add = context.pin("add");
+       Call arguments = Call.of(1).named("c", 5).named("b", 2);
+       Result result = add.call(arguments)) {
+    int answer = result.getInt(0); // 8
+  }
+}
+```
 
-`unload(name)` removes the cache entry and releases the module's loader root. A later request loads it again. Previously exported values retain their own references. A cycle in active loads raises an error, and unloading a currently loading module also raises an error.
+`Call.of(values...)` copies the argument array while retaining the Java object references. It leaves argument Pins owned by their caller. `named(name, value)` creates a new packet and leaves the original unchanged. An outgoing packet can be reused while it and its referenced Pins remain open. Named bindings are additional to `size()`, which counts positional arguments.
 
-## Execution controls and diagnostics
+Named calls use script function parameter names and defaults. Duplicate assignments, unknown names, missing required parameters, and excess fixed-arity arguments raise binding errors. Named arguments require a script function signature; Java callbacks and top-level scripts accept positional arguments.
 
-`VM.output(consumer)` redirects formatted output from `print` and the standard I/O output functions. The consumer receives text including any separators and line endings added by the calling function.
+`Pin.call` uses language call semantics, including a table or host-object CALL hook. A function Pin keeps its original target if a later script replaces the global name. `context.call` resolves the current global each time.
 
-`VM.budget(instructions)` sets a positive instruction budget checked at interpreter safe points. `instructions()` reports executed instructions for the outermost invocation. Host callbacks execute ordinary Java code, so their own execution cost is governed by the host application.
+## Values and ownership
 
-`gcInterval(bytes)` configures the allocation threshold for requesting automatic collection. `requestGc(pressure)` defers a request to a safe point, while `collect(pressure)` requests and performs collection through that mechanism. `collections()` and `gcNanos()` report collection statistics.
+### Conversion
 
-Compilation failures use `SyntaxException` with source location information. Runtime failures propagate their Java exception and can include a suppressed `ScriptTrace` with script frames. Give the compiler a meaningful source name to make these frames useful in logs.
+| ELX value | Java export |
+| --- | --- |
+| `void` | `VoidValue.INSTANCE` |
+| `null` | Java `null` |
+| `bool` | `Boolean` |
+| `byte`, `short`, `int`, `long` | `Byte`, `Short`, `Integer`, `Long` |
+| `ubyte`, `ushort` | `Integer` |
+| `uint` | `Long` with the unsigned magnitude |
+| `ulong` | `Long` containing the original 64 bits |
+| `float`, `double` | `Float`, `Double` |
+| `string` | Java `String` |
+| Imported Java object or callback | Original Java instance |
+| Internal table, list, function, pointer | New independently owned `Pin` |
 
-`assert(condition[, message])` returns a true boolean unchanged and raises `AssertionError` for false. A `void` argument needs an explicit `bool(void)` conversion. `throw(value)` formats its value and raises `RuntimeException`. Script `pcall(targetfn, handlerfn)` catches those runtime exceptions and assertion failures. It passes an error table to `handlerfn`, then returns `false` followed by the handler's values. A successful target returns `true` followed by its values. Errors raised by the handler propagate to the host, as do other Java `Error` subclasses.
+Importing Java null creates ELX null without allocating an external-object handle. Importing `VoidValue.INSTANCE` creates void. Java boxed primitives and strings use their corresponding language types. Passing a Pin copies its language value and preserves object identity. Ordinary Java collections remain external objects; use `context.containers()` to create ELX containers.
 
-`vm.unload(image)` and `vm.unload(library)` release linker roots when an application has finished using loaded code. Live function values can retain their code independently until those values become unreachable.
+A missing global or table entry exports `VoidValue.INSTANCE`. A stored void value exports the same sentinel but still counts as a present table entry. `contains` distinguishes those cases. A Result with zero values, a Result containing one null, and a Result containing one void are three different outcomes.
 
-## API map
+`Result.type(index)` and `Pin.type()` report the original ELX type before Java conversion. This preserves information such as unsignedness when multiple language types share a Java wrapper.
 
-| Package or type                                                            | Responsibility                                                             |
-|----------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| `io.viki.elx.Context`, `Results`                                           | Runtime ownership and retained execution results.                          |
-| `io.viki.elx.compile.Compiler`                                             | Source compilation and source-level diagnostics.                           |
-| `io.viki.elx.asm.Prototype`, `Parameters`                                  | Compiled code and function signature metadata.                             |
-| `io.viki.elx.lib.Library`, `SimpleLibrary`, `HostFunction`, `Call`, `Span` | Host definitions, borrowed input values, and callback results.             |
-| `io.viki.elx.vm.VM`, `Modules`                                             | Execution, linking, globals, modules, budgets, and collection controls.    |
-| `io.viki.elx.memory.Pin`, `PinMode`                                        | Host retention and liveness.                                               |
-| `io.viki.elx.memory.HostAccess`, `ExtHeap`                                 | Java object metamethods, identity conversion, and low-level bridge access. |
-| `io.viki.elx.memory.Slot`, `Memory`, `Arena`, `ElxHeap`                    | Typed storage, allocation, and managed roots.                              |
-| `io.viki.elx.value.ElxList`, `ElxTable`                                    | Managed container operations through typed slots.                          |
+### Typed reads
 
-[Back to the language manual](index.md)
+`getInt`, `getLong`, `getFloat`, `getDouble`, `getBoolean`, and `getString` perform strict Java boundary conversions:
+
+- Integer getters accept integer wrappers. `getInt` additionally checks the signed 32-bit range. An exported ulong keeps its signed Java long bit pattern.
+- Floating getters accept numeric values. `getFloat` follows Java's narrowing rules, including precision loss or overflow.
+- Boolean and string getters require the corresponding type. They do not apply ELX truthiness or invoke a string hook.
+- Null, void, and incompatible values raise `IllegalArgumentException`. Out-of-range integer narrowing raises `ArithmeticException`. Missing result indices raise `IndexOutOfBoundsException`.
+
+Use `Result.format(index)` or `Pin.format()` for language formatting, including STR hooks. These operations can invoke script or host code.
+
+### Retention and close
+
+| Handle | Ownership |
+| --- | --- |
+| `Context` | Owns the runtime and invalidates dependent handles on close |
+| `CompiledScript` | Immutable code; no close operation |
+| `Result` | Owns roots for its complete returned-value snapshot |
+| `Pin` | Owns a strong root for one value, including scalar/null/void values |
+| `Cursor` | Owns table retention for a raw iteration |
+| Outgoing `Call` | Owns its packet state; borrowed argument Pins remain caller-owned |
+| Callback `Call` | Borrowed for the callback; the runtime closes it |
+
+Use `result.pin(index)`, `context.pin(name)`, `context.value(javaValue)`, or `table.pin(key)` to acquire a Pin with explicit ownership. `Pin.retain()` creates another independently closable Pin. Closing a Result, a parent Pin, or a module-cache entry does not close Pins already acquired from it.
+
+`Result.get(index)`, `Context.get(name)`, `Pin.get()`, `Pin.get(key)`, and cursor exports return a new Pin when the value is internal. That returned Pin needs closing. Prefer an explicit `pin` read when the result is known to be a managed object.
+
+Closing a Pin releases its root, allowing collection when nothing else retains the value. It does not destroy shared script data or close an imported Java resource. Context close ends all value access. Handle close is idempotent, including after the Context has closed. Handles have no exposed scratch-window or LIFO close-order requirement.
+
+A Pin belongs to one Context. Importing it into another Context is rejected before its payload is interpreted. To transfer data, explicitly export scalars or build a separate serialization/copy operation. Pinning a stack-location pointer retains its handle, while the pointed-to stack frame still obeys its own lifetime checks.
+
+## Tables and lists
+
+```java
+try (Pin table = context.containers().table();
+     Pin list = context.containers().list()) {
+  table.set("name", "demo");
+  table.set("nullable", null);
+  list.append(10);
+  list.append(20);
+  table.set("items", list);
+  context.set("settings", table);
+
+  try (Pin items = table.pin("items")) {
+    items.set(0, 12);
+    int count = items.size();
+  }
+}
+```
+
+Tables use Java-exportable keys and values, including same-Context Pins. Lists use zero-based numeric indices. `set(index, value)` replaces an existing list element; `append(value)` extends the list. `size()` returns the list length or raw table entry count.
+
+`get` and `set` follow language GET/SET semantics. `rawGet` and `rawSet` operate on tables while bypassing these hooks. `contains` and `remove` are also raw table operations. Assigning null or void stores an entry; `remove` removes its key.
+
+`table.cursor()` returns a separately owned raw table iterator. Call `next()` before reading `key()`, `value()`, or `pinValue()`. Entry order is unspecified. Structural edits invalidate the iterator and raise `ConcurrentModificationException`. An internal key or value exported with `key()` or `value()` is another independently owned Pin. A cursor remains valid after the original table Pin closes, until it or its Context closes.
+
+`Pin.isSame(other)` compares type and stored payload without calling EQ. Reference values compare identity, which is useful when traversing cycles. Both Pins must belong to the same Context.
+
+## Java functions
+
+```java
+import io.viki.elx.api.Library;
+
+Library library = Library.create().function("multiply", call -> {
+  call.returns(call.getInt(0) * call.getInt(1));
+});
+context.install(library);
+```
+
+A `HostFunction` receives explicit positional arguments through a borrowed `Call`. It runs synchronously on the executing Context's thread. It may call back into that Context. Do not retain or close the Call.
+
+`call.get(index)` follows the normal Java export rules. `call.pin(index)` retains any incoming value independently of the callback. Close acquired Pins after use, or retain them as explicitly owned application state.
+
+`call.returns(values...)` replaces the entire result list and captures its values immediately. A temporary Pin can close after `returns` and before the Java callback exits. Calling `returns` twice leaves only the second list. Omitting `returns` yields zero results. Use `returns((Object) null)` for one explicit null and `returns(VoidValue.INSTANCE)` for one void. A callback can return at most `Call.MAX_RESULTS`, currently sixteen values.
+
+A callback may pass its borrowed Call to another same-Context function as an argument packet. An outgoing `Call.of` packet has no Context; its `pin(index)` can only retain an argument that is already a Pin. Creating new Context-owned Pins instead uses `context.value`.
+
+Java callback exceptions propagate through script execution. Script `pcall` may handle the exception according to the language's error rules.
+
+## Java objects and metamethods
+
+Implement `HostObject` to expose explicit behavior without reflection. The runtime sends every requested hook to `elxHandle(Metamethod, Call)`. The default implementation delegates GET to `get(key)`, SET to `set(key, value)`, and CALL to `call(call)`. Those convenience methods throw `UnsupportedOperationException` until implemented. Other default hooks produce no results.
+
+```java
+import io.viki.elx.api.HostObject;
+import io.viki.elx.api.Metamethod;
+import io.viki.elx.api.VoidValue;
+
+final class Counter implements HostObject {
+  private int value;
+
+  @Override
+  public Object get(Object key) {
+    return "value".equals(key) ? value : VoidValue.INSTANCE;
+  }
+
+  @Override
+  public void elxHandle(Metamethod method, Call call) {
+    switch (method) {
+      case ADD -> call.returns(value + call.getInt(1));
+      case STR -> call.returns("Counter(" + value + ")");
+      default -> HostObject.super.elxHandle(method, call);
+    }
+  }
+}
+```
+
+Register an instance with `context.set("counter", new Counter())` or a Library value. The example supports `counter.value`, `counter + 2`, and `str(counter)`. Exporting the object returns that same Counter instance.
+
+### Hook arguments and results
+
+| Hooks | Inputs | Result contract |
+| --- | --- | --- |
+| ADD, SUB, MUL, DIV, MOD, AND, OR, XOR, SHL, SHR, USHR | left, right | One value when handled |
+| POS, NEG, INV, INC, DEC, HASH | operand | One value when handled |
+| NOT, BOOL | operand | Boolean when handled |
+| EQ, NE, LT, LE, GT, GE | left, right | Boolean when handled |
+| GET | self, key | Selected value |
+| SET | self, key, assigned value | Side effect, no result required |
+| CALL | self, followed by explicit arguments | Zero to sixteen values |
+| STR | self | One string when handled |
+| GC | self | Notification, no result |
+| INIT | explicit protocol inputs, conventionally self then constructor arguments | Reserved hook name; no automatic constructor syntax |
+
+Binary operands keep source order even when the right operand supplies the hook. Do not assume argument zero is always the implementing Java object. HostFunction calls omit an inserted self; HostObject CALL includes it at index zero.
+
+An empty result list declines a scalar hook. Returning null is a handled result. Predicate hooks require a boolean. An unavailable NE may fall back to inverted EQ, and other unavailable operations follow the ordinary language fallback or error path. HASH implements explicit `hash(value)`; table key storage continues to use raw hashing and equality.
+
+The GET/SET convenience methods receive Java-exported keys and values. Internal keys or assigned values therefore arrive as independently owned Pins. An implementation that consumes those Pins must close them. Override `elxHandle` to use explicit `call.pin` scopes when handling managed values directly.
+
+GC reports that the runtime is releasing an external handle. It runs on the Context's thread and receives the original Java object as self. It is separate from Java garbage collection and should not be used as the sole mechanism for deterministic resource cleanup. The notification can occur even when application Java references still keep the Java object alive. The API does not expose heap tracing: a HostObject that retains script values must own Pins for them and release those Pins explicitly.
+
+## Libraries and native declarations
+
+`Library.create().function(name, callback)` adds a host function. `value(name, value)` adds a Java value. Names must be nonempty and unique within a builder. Null and `VoidValue.INSTANCE` are valid values; live Pins are rejected because they belong to a particular Context.
+
+`context.install(library)` snapshots the builder's bindings into globals. Separate installs accumulate definitions, replacing matching global names. Later builder changes require reinstallation. Referenced Java objects and callback state are shared, so a Library reusable across Contexts should contain Context-independent definitions. Capturing a specific Context in a callback intentionally makes that callback specific to it.
+
+Installed HostFunctions also satisfy compile-time `native function name(...)` declarations. The callback identity is captured when compiling, and its bridge dispatches through the Context executing that code. Install definitions before compiling code that declares them. Replacing a global later does not rewrite an already compiled native binding.
+
+`Library.builtinNames()` returns an immutable set of standard global names for editors. It does not list custom installed globals or members of loaded module tables.
+
+## Modules
+
+`context.require(name)` returns a caller-owned Pin to the cached module value. A module's first returned value becomes its exported value; returning no values exports true. Other module return values are not exported. Repeated require calls reuse the cached value. Circular loads fail.
+
+Bundled standard-library sources are selected first. For other modules, resolvers added through `moduleResolver` run in registration order. A resolver returns complete source text, including an empty string for an empty module, or null to delegate. Next come filesystem lookup under `moduleDirectory`, then ordinary bundled `/elx/` resource lookup. Filesystem names gain `.elx` when it is absent. The default directory is the Java working directory.
+
+`unload(name)` removes the cache entry for that exact name. The next require reloads source. It does not revoke already exported values or acquired Pins. Resolver changes and directory changes affect future loads rather than rewriting existing cache entries.
+
+Module resolution grants the capabilities of the configured filesystem and callbacks. Applications that execute untrusted source need their own capability and isolation policy.
+
+## Execution controls and failures
+
+`output(Consumer<String>)` sets the synchronous sink for script output. The consumer receives formatted fragments and any newlines requested by the printing operation. Configure it before executing scripts that print.
+
+`budget(instructions)` sets a positive interpreter instruction limit for each outermost invocation. Nested synchronous calls share that invocation's accounting. The default is 100,000,000 instructions. Checks occur at interpreter safe points. The budget does not impose a time limit on Java callbacks, filesystem access, or arbitrary Java code.
+
+`collect()` requests pressure collection of managed values. Open Results, Pins, and Cursors keep their values retained. Collection can run HostObject GC hooks on the current thread. It does not close Java resources or trigger Java's collector as a substitute for application cleanup.
+
+Malformed source raises `CompileException`. Its `span()` provides the original source range and optional source name; `line()` and `column()` are one-based. Offsets and columns use UTF-16 code units. Preprocessing preserves origin locations so an expanded token can still refer to its original source.
+
+Runtime errors propagate as their Java exceptions. Errors crossing script frames may contain a suppressed script trace describing source files, functions, and lines. Preserve suppressed exceptions when logging. `pcall` behavior is described in the [language manual](index.md#8-errors-and-protected-calls).
+
+Close the Context after closing owned handles. Closing the Context invalidates its values; closing those handles afterward remains safe. Every runtime operation uses the same thread-confined lifetime contract.
+
+## Editor integration
+
+`Token`, `Token.Span`, `Tokenizer`, `Type`, and `CompileException` are public tooling types in the API package. `Tokenizer` scans source without compiling it and returns spans until EOF. Its optional `preserveNewlines` constructor exposes physical line breaks as SEP tokens; semicolons are separators in both modes. A copied Tokenizer preserves the exact unread position and block-comment state, allowing independent lookahead.
+
+`Token.matchFixed` performs longest fixed-spelling matching. `Token.keyword`, `fixed`, and `spelling` let an editor distinguish identifiers, keywords, operators, and diagnostic placeholders. `Token.Span` uses half-open UTF-16 offsets and one-based line/column coordinates, with an optional diagnostic source name. Tokenizer spans do not contain decoded literal values.
+
+Public metadata is immutable and safe to share. Tokenizers remain mutable and thread-confined. Construct copies while the original scanner is idle, then use each copy independently.
+
+## Verification
+
+`:elx:elxApiTest` covers public host-object dispatch and value conversion and runs as part of `:elx:check`. API package boundaries are an integration contract rather than JVM-enforced access restrictions.
+
+`io.viki.elx.bench.InteropBench` in the test source set exercises the complete embedding path and reports boundary allocation/retention timings. Its source script is `src/test/resources/elx/interop-bench.elx`. Those timings measure Java interop rather than isolated interpreter throughput.

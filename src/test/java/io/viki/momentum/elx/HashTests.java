@@ -1,5 +1,7 @@
 package io.viki.elx;
 
+import io.viki.elx.api.Type;
+
 import io.viki.elx.memory.*;
 import io.viki.elx.value.ElxTable;
 import io.viki.elx.value.RawValues;

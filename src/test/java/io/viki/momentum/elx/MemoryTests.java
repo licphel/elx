@@ -1,9 +1,9 @@
 package io.viki.elx;
 
-import io.viki.elx.Type;
+import io.viki.elx.api.Type;
 import io.viki.elx.asm.Op;
 import io.viki.elx.lex.NumericLiteral;
-import io.viki.elx.lex.Token;
+import io.viki.elx.api.Token;
 import io.viki.elx.memory.*;
 import org.jspecify.annotations.Nullable;
 import io.viki.elx.asm.*;
@@ -100,13 +100,13 @@ public final class MemoryTests {
       long pinned=heap.allocate(ElxHeap.Layout.VALUES,2);
       try(var pin=heap.pin(pinned, PinMode.STRONG)) {
         expect(IllegalStateException.class,()->heap.release(pinned));
-        gc.collect(true);equal(pin.isAlive(),true);equal(pin.get(),pinned);
+        gc.collect(true);equal(pin.isAlive(),true);equal(pin.address(),pinned);
       }
       gc.collect(true);equal(heap.isAlive(pinned),false);
       long weak=heap.allocate(ElxHeap.Layout.BYTES,13);
       try(var pin=heap.pin(weak,PinMode.WEAK)) {
         gc.collect(false);equal(pin.isAlive(),true);gc.collect(true);equal(pin.isAlive(),false);
-        expect(IllegalStateException.class,pin::get);
+        expect(IllegalStateException.class,pin::address);
       }
       long stale=heap.allocate(ElxHeap.Layout.BYTES,13);
       try(var pin=heap.pin(stale,PinMode.NEVER)) {
@@ -126,8 +126,8 @@ public final class MemoryTests {
       Slot.copy(memory,frame,regs.address(5),1);Slot.write(memory,regs.address(5),Type.NULL,0);
       host.nget(field,0,regs.address(1));equal(Slot.getLong(memory,regs.address(1)),7L);
       Slot.write(memory,regs.address(1),Type.INT,31);host.nset(field,0,regs.address(1));equal(box.number,31);
-      equal(host.exportJava(field),31L);
-      try(var pin=host.pin(object,PinMode.STRONG)){equal(pin.get()==box,true);gc.collect(true);}
+      equal(host.javaObject(field),31L);
+      try(var pin=host.pin(object,PinMode.STRONG)){equal(host.javaObject(pin.address())==box,true);gc.collect(true);}
       // The add name needs its own root; it is not referenced by the number-field descriptor.
       add=heap.importString("add");Slot.write(memory,regs.address(2),Type.STRING,add);
       Slot.write(memory,regs.address(3),Type.LONG,10);Slot.write(memory,regs.address(4),Type.LONG,20);
@@ -140,7 +140,7 @@ public final class MemoryTests {
       Slot.write(memory,frame,Type.NULL,0);Slot.write(memory,regs.address(2),Type.NULL,0);gc.collect(true);
       equal(host.isAlive(field),false);equal(host.isAlive(object),false);equal(heap.isAlive(node),false);
       long nullName=heap.importString("empty"),again=host.add(new Box()),nullable=host.naddress(again,nullName);
-      equal(host.exportJava(nullable),null);
+      equal(host.javaObject(nullable),null);
       long many=heap.allocate(ElxHeap.Layout.VALUES,300);
       for(int i=0;i<300;i++)Slot.write(memory,Slot.address(many,i),Type.STRING,heap.importString("root"+i));
       Slot.write(memory,frame,Type.PTR,many);gc.collect(true);

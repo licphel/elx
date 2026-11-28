@@ -32,7 +32,7 @@ package io.viki.elx.lib;
  * @param library owning definition table
  * @param index   definition index in that table
  */
-public record Symbol(Library library, int index) {
+public record Symbol(SymbolLibrary library, int index) {
   /**
    * Returns the definition payload referenced by this symbol.
    *

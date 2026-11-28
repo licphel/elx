@@ -1,6 +1,6 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
+import io.viki.elx.lib.SymbolLibrary;
 import io.viki.elx.vm.VM;
 import org.jspecify.annotations.Nullable;
 
@@ -19,7 +19,7 @@ public final class Std {
    * @param vm   VM that owns callbacks and heap operations
    * @return frozen module library, or {@code null} when the name is unknown
    */
-  public static @Nullable Library create(String name, VM vm) {
+  public static @Nullable SymbolLibrary create(String name, VM vm) {
     return switch (name) {
       case "list" -> NListStd.create(vm);
       case "table" -> NTableStd.create(vm);

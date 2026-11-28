@@ -1,8 +1,8 @@
 package io.viki.elx.lib.std;
 
-import io.viki.elx.lib.Library;
-import io.viki.elx.lib.SimpleLibrary;
-import io.viki.elx.vm.Slots;
+import io.viki.elx.lib.SymbolLibrary;
+import io.viki.elx.lib.SymbolTable;
+import io.viki.elx.vm.CallFrame;
 import io.viki.elx.vm.VM;
 
 /**
@@ -20,11 +20,11 @@ public final class SysStd {
    * @param vm owning VM, used for module cache and heap access
    * @return frozen module library
    */
-  public static Library create(VM vm) {
-    SimpleLibrary library = new SimpleLibrary();
+  public static SymbolLibrary create(VM vm) {
+    SymbolTable library = new SymbolTable();
     library.function("unload", args -> {
       args.arity(1);
-      Slots.vm(args).modules().unload(args.s(0));
+      CallFrame.vm(args).modules().unload(args.s(0));
     });
     library.function("identity", args -> {
       args.arity(1);
