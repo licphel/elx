@@ -24,8 +24,6 @@
 
 package io.viki.elx.vm;
 
-import io.viki.elx.lib.ValueSpan;
-
 import io.viki.elx.api.Type;
 import io.viki.elx.api.Context;
 import io.viki.elx.api.Metamethod;
@@ -369,12 +367,12 @@ public final class VM implements AutoCloseable {
    * @throws IllegalStateException if the VM is closed
    */
   public void getGlobal(String name, long result) {
-    long key = heap.importString(name), scratch = arena.allocate(Slot.SIZE);
+    long key = heap.importString(name), scratch = regs.enter(1);
     try {
       Slot.write(memory, scratch, Type.STRING, key);
       ElxTable.get(heap, globals, scratch, result);
     } finally {
-      arena.free(scratch);
+      regs.leave();
     }
   }
 
@@ -387,12 +385,12 @@ public final class VM implements AutoCloseable {
    * @throws IllegalStateException if the VM is closed
    */
   public void setGlobal(String name, long value) {
-    long key = heap.importString(name), scratch = arena.allocate(Slot.SIZE);
+    long key = heap.importString(name), scratch = regs.enter(1);
     try {
       Slot.write(memory, scratch, Type.STRING, key);
       ElxTable.set(heap, globals, scratch, value);
     } finally {
-      arena.free(scratch);
+      regs.leave();
     }
   }
 
@@ -699,18 +697,7 @@ public final class VM implements AutoCloseable {
       throw new IllegalArgumentException("Expected " + image.parameterCount() + " arguments, got " + count);
     }
     if (depth == functions.length) {
-      int size = depth * 2;
-      functions = Arrays.copyOf(functions, size);
-      pcs = Arrays.copyOf(pcs, size);
-      capacities = Arrays.copyOf(capacities, size);
-      invocations = Arrays.copyOf(invocations, size);
-      bases = Arrays.copyOf(bases, size);
-      destinations = Arrays.copyOf(destinations, size);
-      hookArgs = Arrays.copyOf(hookArgs, size);
-      handles = Arrays.copyOf(handles, size);
-      frameTokens = Arrays.copyOf(frameTokens, size);
-      hookCapacities = Arrays.copyOf(hookCapacities, size);
-      returnChecks = Arrays.copyOf(returnChecks, size);
+      growFrames();
     }
     long base = regs.enter(image.registerCount());
     try {
@@ -730,6 +717,21 @@ public final class VM implements AutoCloseable {
     returnChecks[depth] = -1;
     depth++;
     return -1;
+  }
+
+  private void growFrames() {
+    int size = depth * 2;
+    functions = Arrays.copyOf(functions, size);
+    pcs = Arrays.copyOf(pcs, size);
+    capacities = Arrays.copyOf(capacities, size);
+    invocations = Arrays.copyOf(invocations, size);
+    bases = Arrays.copyOf(bases, size);
+    destinations = Arrays.copyOf(destinations, size);
+    hookArgs = Arrays.copyOf(hookArgs, size);
+    handles = Arrays.copyOf(handles, size);
+    frameTokens = Arrays.copyOf(frameTokens, size);
+    hookCapacities = Arrays.copyOf(hookCapacities, size);
+    returnChecks = Arrays.copyOf(returnChecks, size);
   }
 
   private int callNative(long function, long args, int count, long destination, int capacity) {
@@ -832,11 +834,10 @@ public final class VM implements AutoCloseable {
       if ((++executed & POLL_MASK) == 0) {
         safePoint();
       }
-      int registerMask = op.registerMask();
-      // Match the A/B/C bits used by prototype validation; immediates are not addresses.
-      long a = (registerMask & 1) != 0 ? Slot.address(base, Instr.a(word)) : 0;
-      long b = (registerMask & 2) != 0 ? Slot.address(base, Instr.b(word)) : 0;
-      long c = (registerMask & 4) != 0 ? Slot.address(base, Instr.c(word)) : 0;
+      // Address arithmetic is branchless. Only register operands are dereferenced below.
+      long a = Slot.address(base, Instr.a(word));
+      long b = Slot.address(base, Instr.b(word));
+      long c = Slot.address(base, Instr.c(word));
       int extension = op.format().words() > 1
           ? memory.load32(instructionBase + (long) (pc + 1) * Instr.WORD_BYTES) : 0;
       switch (op) {
@@ -884,7 +885,24 @@ public final class VM implements AutoCloseable {
         case RAWSET -> RawValues.setIndex(heap, a, b, c);
         case APPEND -> ElxList.append(heap, Slot.bits(memory, a), b);
         case ADD, SUB, MUL, DIV, MOD, BAND, BOR, BXOR, SHL, SHR, USHR -> operations.execute(op, a, b, c, 0);
-        case NEG, POS, BNOT, NOT, INC, DEC -> operations.execute(op, a, b, b, 0);
+        case NEG, POS, BNOT, NOT -> operations.execute(op, a, b, b, 0);
+        case INC, DEC -> {
+          Type kind = Slot.type(memory, b);
+          if (!kind.integer()) {
+            operations.execute(op, a, b, b, 0);
+            continue;
+          }
+          long value = Slot.bits(memory, b) + (op == Op.INC ? 1 : -1);
+          Slot.write(memory, a, kind, Type.normalize(value, kind));
+          // Consume a loop back edge here unless the jump itself needs a GC/budget poll.
+          if (((executed + 1) & POLL_MASK) != 0 && pc + 1 < linker.image(id).wordCount()) {
+            int next = memory.load32(instructionBase + (long) (pc + 1) * Instr.WORD_BYTES);
+            if (Instr.op(next) == Op.JMP) {
+              executed++;
+              pcs[frame] = pc + 1 + Instr.jumpOffset(next) / Instr.WORD_BYTES;
+            }
+          }
+        }
         case COMPARE -> operations.execute(op, a, b, c, extension);
         case ADDK, SUBK -> operations.execute(op == Op.ADDK ? Op.ADD : Op.SUB, a, b,
             Slot.address(linker.constants(id), extension), 0);
@@ -1065,19 +1083,17 @@ public final class VM implements AutoCloseable {
 
   private void bindArguments(Prototype image, long base, long args, int count) {
     Parameters parameters = image.signature();
-    if (parameters == null) {
+    if (parameters == null || !parameters.variadic() && count == parameters.fixed()) {
       if (count > 0) {
         Slot.copy(memory, base, args, count);
       }
       return;
     }
+    bindOptionalArguments(parameters, base, args, count);
+  }
+
+  private void bindOptionalArguments(Parameters parameters, long base, long args, int count) {
     int fixed = parameters.fixed();
-    if (!parameters.variadic() && count == fixed) {
-      if (count > 0) {
-        Slot.copy(memory, base, args, count);
-      }
-      return;
-    }
     if (!parameters.variadic() && count > fixed) {
       throw new IllegalArgumentException("Expected at most " + fixed + " arguments, got " + count);
     }
@@ -1469,7 +1485,12 @@ public final class VM implements AutoCloseable {
   }
 
   private void callValue(long destination, long function, long args, int count, int capacity) {
-    if (Slot.type(memory, function) == Type.TABLE) {
+    Type type = Slot.type(memory, function);
+    if (type == Type.FUNCTION) {
+      push(Slot.bits(memory, function), args, count, destination, capacity);
+      return;
+    }
+    if (type == Type.TABLE) {
       long hook = ElxTable.hook(memory, Slot.bits(memory, function), Metamethod.CALL.ordinal());
       if (hook == 0) {
         throw new IllegalArgumentException("Table is not callable: missing call metamethod");
@@ -1481,7 +1502,7 @@ public final class VM implements AutoCloseable {
       Slot.copy(memory, staged, function, 1);
       Slot.copy(memory, staged + Slot.SIZE, args, count);
       invokeHook(hook, destination, count + 1, capacity, -1);
-    } else if (Slot.type(memory, function) == Type.EXTERNAL) {
+    } else if (type == Type.EXTERNAL) {
       safePoint();
       int returned = callSynchronously(function, args, count, destination, capacity);
       if (returned < 0 || returned > capacity) {
@@ -1489,10 +1510,7 @@ public final class VM implements AutoCloseable {
       }
       clearResults(destination, returned, capacity);
     } else {
-      if (Slot.type(memory, function) != Type.FUNCTION) {
-        throw new IllegalArgumentException("Not a function: " + Slot.type(memory, function));
-      }
-      push(Slot.bits(memory, function), args, count, destination, capacity);
+      throw new IllegalArgumentException("Not a function: " + type);
     }
   }
 

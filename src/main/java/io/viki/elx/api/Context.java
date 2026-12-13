@@ -13,9 +13,12 @@ import io.viki.elx.memory.Arena;
 import io.viki.elx.memory.ElxHeap;
 import io.viki.elx.memory.ExtHeap;
 import io.viki.elx.memory.JavaRegs;
+import io.viki.elx.memory.HeapRoot;
+import io.viki.elx.memory.PinMode;
 import io.viki.elx.vm.CallFrame;
 import io.viki.elx.vm.VM;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.function.Consumer;
@@ -44,6 +47,14 @@ public final class Context implements AutoCloseable {
   private final Containers containers = new Containers(this);
   private final Map<String, HostFunction> natives = new LinkedHashMap<>();
   private SymbolTable symbols = new SymbolTable();
+  // Keep a bounded set of cleared scalar slots for nested callbacks and their results.
+  private static final int MAX_SPARE_CELLS = 8;
+  private final ArrayDeque<HeapRoot> spareCells = new ArrayDeque<>(MAX_SPARE_CELLS);
+  // Cache only short field names, never their values or table positions.
+  private static final int KEY_CACHE_SIZE = 32;
+  private static final int MAX_KEY_LENGTH = 64;
+  private final @Nullable String[] keys = new String[KEY_CACHE_SIZE];
+  private final @Nullable HeapRoot[] keyRoots = new HeapRoot[KEY_CACHE_SIZE];
   private boolean closed;
 
   private Context() {
@@ -82,7 +93,7 @@ public final class Context implements AutoCloseable {
    * @throws IllegalArgumentException if a supplied Pin belongs to another Context
    */
   public Pin value(@Nullable Object value) {
-    ValueCells values = capture(new Object[]{value});
+    ValueCells values = capture(new @Nullable Object[]{value});
     return new Pin(values);
   }
 
@@ -236,6 +247,14 @@ public final class Context implements AutoCloseable {
    * @return caller-owned return snapshot
    */
   public Result call(String function, Call arguments) {
+    ensureOpen();
+    arguments.ensureOpen();
+    if (arguments.named.isEmpty()) {
+      try (NativeCall frame = vm.call(arguments.size())) {
+        arguments.copyTo(this, frame);
+        return new Result(capture(frame.invoke(function)));
+      }
+    }
     try (Pin callable = pin(function)) {
       return callable.call(arguments);
     }
@@ -343,6 +362,24 @@ public final class Context implements AutoCloseable {
     runtime().modules().unload(name);
   }
 
+  HeapRoot acquireCells(int size) {
+    ensureOpen();
+    if (size == 1 && !spareCells.isEmpty()) {
+      return spareCells.pop();
+    }
+    long address = heap.allocate(ElxHeap.Layout.VALUES, Math.max(1, size));
+    return heap.pin(address, PinMode.STRONG);
+  }
+
+  void releaseCells(HeapRoot root, int size) {
+    if (!closed && size == 1 && spareCells.size() < MAX_SPARE_CELLS) {
+      Slot.write(memory, root.address(), Type.VOID, 0);
+      spareCells.push(root);
+    } else {
+      root.close();
+    }
+  }
+
   Result invoke(Pin callable, Call arguments) {
     ensureOwner(callable);
     arguments.ensureOpen();
@@ -398,6 +435,23 @@ public final class Context implements AutoCloseable {
       values.close();
       throw failure;
     }
+  }
+
+  void writeKey(ValueSpan destination, int index, @Nullable Object key) {
+    if (!(key instanceof String name) || name.length() > MAX_KEY_LENGTH) {
+      write(destination, index, key);
+      return;
+    }
+    int slot = name.hashCode() & (KEY_CACHE_SIZE - 1);
+    HeapRoot root = keyRoots[slot];
+    if (root == null || !name.equals(keys[slot])) {
+      HeapRoot replacement = heap.pin(heap.importString(name), PinMode.STRONG);
+      if (root != null) root.close();
+      keyRoots[slot] = replacement;
+      keys[slot] = name;
+      root = replacement;
+    }
+    destination.set(index, Type.STRING, root.address());
   }
 
   void write(ValueSpan destination, int index, @Nullable Object value) {
@@ -467,6 +521,10 @@ public final class Context implements AutoCloseable {
   public void close() {
     if (closed) return;
     vm.close();
+    while (!spareCells.isEmpty()) spareCells.pop().close();
+    for (HeapRoot root : keyRoots) {
+      if (root != null) root.close();
+    }
     external.close();
     registers.close();
     heap.close();

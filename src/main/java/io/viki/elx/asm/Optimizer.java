@@ -15,6 +15,8 @@ import static io.viki.elx.asm.InstructionFlow.Node;
 public final class Optimizer {
   // Bound compile-time work while allowing copy removal and result narrowing to converge.
   private static final int MAX_PASSES = 8;
+  // Exclusive positive limit of a signed 24-bit displacement.
+  private static final int MAX_JUMP_WORDS = (1 << 23) / Instr.WORD_BYTES;
 
   private Optimizer() {
   }
@@ -94,6 +96,21 @@ public final class Optimizer {
         if (n.removed) {
           continue;
         }
+        if (n.op() == Op.JMP || n.op() == Op.BR_COMPARE) {
+          int to = flow.destination(n);
+          if (n.op() == Op.JMP && to >= 0 && to == flow.next(i)) {
+            n.removed = true;
+            changed = true;
+            continue;
+          }
+          if (to >= 0 && flow.nodes.get(to).op() == Op.JMP) {
+            int target = flow.nodes.get(to).target;
+            if (target != n.target && (n.op() == Op.BR_COMPARE || Math.abs(target - n.pc) < MAX_JUMP_WORDS)) {
+              n.target = target;
+              changed = true;
+            }
+          }
+        }
         var effect = flow.effect(n);
         if (n.op() == Op.CALL || n.op() == Op.CALL_PACKED || n.op() == Op.CALL_NAMED) {
           int capacity = n.op() == Op.CALL ? Instr.resultCount(n.words[1])
@@ -131,10 +148,24 @@ public final class Optimizer {
           continue;
         }
         Node following = flow.nodes.get(next);
-        if (flow.targets.get(following.pc)) {
+        // A removed instruction can still carry a label for the next live instruction.
+        boolean labelled = false;
+        for (int j = i + 1; j <= next; j++) {
+          if (flow.targets.get(flow.nodes.get(j).pc)) {
+            labelled = true;
+            break;
+          }
+        }
+        if (labelled) {
           continue;
         }
-        if (n.op() == Op.GETENV && following.op() == Op.GETFIELD && following.b() == n.a()
+        if (n.op() == Op.BR_COMPARE && following.op() == Op.JMP && flow.destination(n) == flow.next(next)) {
+          // Reverse the branch sense, not the relation: unordered comparisons must keep their semantics.
+          n.words[1] ^= Instr.BRANCH_FALSE;
+          n.target = following.target;
+          following.removed = true;
+          changed = true;
+        } else if (n.op() == Op.GETENV && following.op() == Op.GETFIELD && following.b() == n.a()
             && !flow.liveOut[next].get(n.a()) && !flow.addressed.get(n.a())) {
           following.words = new int[] {Instr.upper(Op.GETGLOBAL, following.a(), following.words[1])};
           n.removed = true;
@@ -146,8 +177,10 @@ public final class Optimizer {
           n.target = following.target;
           following.removed = true;
           changed = true;
-        } else if (writesOne(n.op()) && following.op() == Op.MOVE && following.b() == n.a()
-            && !flow.liveOut[next].get(n.a()) && !flow.addressed.get(n.a())) {
+        } else if (following.op() == Op.MOVE && following.b() == n.a()
+            && !flow.liveOut[next].get(n.a()) && !flow.addressed.get(n.a())
+            && (writesOne(n.op()) || n.op() == Op.CALL && Instr.resultCount(n.words[1]) == 1
+            && !flow.addressed.get(following.a()))) {
           n.header(n.op(), following.a(), n.b(), n.c());
           following.removed = true;
           changed = true;
@@ -226,6 +259,8 @@ public final class Optimizer {
         case ADD, SUB, MUL, DIV, MOD, BAND, BOR, BXOR, SHL, SHR, USHR, COMPARE,
              RAWEQUAL, GETTABLE, RAWGET, INDEXREF, SETMETA, BR_COMPARE, SETTABLE, RAWSET,
              CALL_PACKED -> true;
+        // Only a single argument can be remapped independently of its neighbours.
+        case CALL -> Instr.argumentCount(n.words[1]) == 1;
         default -> false;
       };
       boolean readA = switch (op) {

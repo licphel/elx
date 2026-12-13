@@ -16,6 +16,12 @@ public final class OptimizationTests {
   public static void main(String[] args){run();}
   public static void run(){
     List<String> programs=new ArrayList<>(List.of(
+      "function step(x) { return x+1 } local v=3; v=step(v); return v",
+      "function pair(x,y) { return y,x } local a=3;local b=4;a,b=pair(a,b);return a,b",
+      "local x=5;local p=&x;local function f(n) { *p=9;return n+1 };x=f(x);return *p",
+      "local f={};setmetatable(f,{call=function(self,n){return n+1}});local x=8;x=f(x);return x",
+      "local n=0;for i=0,i<40,i++ { if i<20 { continue } n++ } return n",
+      "local n=0;for i=0,i<3,i++ { if 0.0/0.0<i { continue } n++ } return n",
       "local t={};setmetatable(t,{get=function(self,k){return type(k)}});return t[1],t[1l],t[true]",
       "local state={keys=''};local t={};setmetatable(t,{set=function(self,k,v){state.keys+=type(k);setrawattr(self,k,v)}});t[0]=1;t[1l]=2;return state.keys,t[0],t[1l]",
       "local xs=[1,2];xs[0]=xs[1];xs[2]=3;return xs[0],xs[1],xs[2]",
@@ -86,6 +92,18 @@ public final class OptimizationTests {
       check(r.vm.instructions()<before,"O1 did not reduce executed instructions");
       System.out.println("ELX O1 loop: "+before+" -> "+r.vm.instructions()+" instructions");
     }
+    var call = Optimizer.optimize(COMPILER.compileRaw("call-window",
+        "function step(x) { return x+1 } local v=3;v=step(v);return v", SymbolLibrary.EMPTY));
+    check(has(call, Op.CALL) && !has(call, Op.MOVE), "Single argument and result retained redundant copies");
+    var loop = Optimizer.optimize(COMPILER.compileRaw("continue-branch",
+        "local n=0;for i=0,i<40,i++ { if i<20 { continue } n++ } return n", SymbolLibrary.EMPTY));
+    int jumps = 0;
+    for (int pc = 0; pc < loop.wordCount();) {
+      Op op = Instr.op(loop.word(pc));
+      if (op == Op.JMP) jumps++;
+      pc += op.format().words();
+    }
+    check(jumps == 1, "Continue should branch directly to the increment");
     var keyed=Optimizer.optimize(COMPILER.compileRaw("member-shape","local t={x=3};return t.x",SymbolLibrary.EMPTY));
     check(has(keyed,Op.GETFIELD),"constant member lookup was not fused");
     var branched=Optimizer.optimize(COMPILER.compileRaw("branch-shape","local function f(a,b) { if a<b { return 1 }; return 2 }; return f(1,2)",SymbolLibrary.EMPTY));

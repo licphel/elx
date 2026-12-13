@@ -72,6 +72,17 @@ public final class VmTests {
       expect(IllegalArgumentException.class,()->vm.execute(bad.build(1,0)));eq(regs.depth(),0);
       Assembler forever=new Assembler();int again=forever.label();forever.bind(again).jump(again);vm.budget(256);
       expect(IllegalStateException.class,()->vm.execute(forever.build(1,0)));eq(regs.depth(),0);
+      // Align the jump with the polling boundary, then shift it by one instruction.
+      for (int padding = 0; padding <= 1; padding++) {
+        Assembler counter = new Assembler();
+        int repeat = counter.label();
+        counter.constant(0, counter.constant(Type.INT, 0));
+        if (padding != 0) counter.r(Op.MOVE, 0, 0, 0);
+        counter.bind(repeat).r(Op.INC, 0, 0, 0).jump(repeat);
+        expect(IllegalStateException.class, () -> vm.execute(counter.build(1, 0)));
+        eq(vm.instructions(), 512);
+        eq(regs.depth(), 0);
+      }
       vm.budget(100000000);
       AllOpTests.run(vm,heap,host);
     }

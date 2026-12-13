@@ -79,6 +79,7 @@ public final class HostObjectTests {
       defaults(context);
       rightOperandAndFallback(context);
       voidAndNull(context);
+      reusedStorage(context);
     }
     System.out.println("Public host object checks: " + checks + " passed");
   }
@@ -144,6 +145,27 @@ public final class HostObjectTests {
       Token.Span next = independent.next();
       check(copy.next().equals(next), "Lookahead copy advances independently");
     } while (current.kind() != Token.EOF);
+  }
+
+  private static void reusedStorage(Context context) {
+    // These distinct names have the same Java hash.
+    try (Result result = context.eval("return {Aa=1, BB=2}"); Pin table = result.pin(0)) {
+      Pin closed = table.pin("Aa");
+      closed.close();
+      try (Pin kept = table.pin("BB")) {
+        closed.close();
+        table.set("BB", 3);
+        context.collect();
+        check(table.getInt("Aa") == 1 && table.getInt("BB") == 3, "Colliding keys read live values");
+        check(Integer.valueOf(2).equals(kept.get()), "A reused cell retains its own snapshot");
+        try {
+          closed.get();
+          throw new AssertionError("Closed Pin became readable after reuse");
+        } catch (IllegalStateException expected) {
+          check(expected.getMessage().contains("closed"), "Closed Pin stays closed");
+        }
+      }
+    }
   }
 
   private static void voidAndNull(Context context) {

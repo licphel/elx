@@ -148,7 +148,7 @@ public final class Pin implements AutoCloseable {
     Context owner = value.owner;
     try (NativeCall frame = owner.runtime().call(3)) {
       value.copyTo(0, frame, 0);
-      owner.write(frame, 1, key);
+      owner.writeKey(frame, 1, key);
       if (raw) {
         frame.containers().tableGet(frame, 0, frame, 1, frame, 2);
       } else {
@@ -186,7 +186,7 @@ public final class Pin implements AutoCloseable {
     Context owner = value.owner;
     try (NativeCall frame = owner.runtime().call(3)) {
       value.copyTo(0, frame, 0);
-      owner.write(frame, 1, key);
+      owner.writeKey(frame, 1, key);
       owner.write(frame, 2, entry);
       if (raw) {
         frame.containers().tableSet(frame, 0, frame, 1, frame, 2);
@@ -208,7 +208,7 @@ public final class Pin implements AutoCloseable {
     Context owner = value.owner;
     try (NativeCall frame = owner.runtime().call(2)) {
       value.copyTo(0, frame, 0);
-      owner.write(frame, 1, key);
+      owner.writeKey(frame, 1, key);
       return frame.containers().tableContains(frame, 0, frame, 1);
     }
   }
@@ -225,7 +225,7 @@ public final class Pin implements AutoCloseable {
     Context owner = value.owner;
     try (NativeCall frame = owner.runtime().call(2)) {
       value.copyTo(0, frame, 0);
-      owner.write(frame, 1, key);
+      owner.writeKey(frame, 1, key);
       return frame.containers().tableRemove(frame, 0, frame, 1);
     }
   }

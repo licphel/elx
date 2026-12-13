@@ -1,8 +1,6 @@
 package io.viki.elx.api;
 
 import io.viki.elx.lib.ValueSpan;
-import io.viki.elx.memory.ElxHeap;
-import io.viki.elx.memory.PinMode;
 import io.viki.elx.memory.HeapRoot;
 import io.viki.elx.memory.Slot;
 import io.viki.elx.vm.VM;
@@ -14,7 +12,8 @@ import org.jspecify.annotations.Nullable;
  * Each export of an internal value creates another vector/root; scalar and host exports are
  * ordinary Java values. The zero-element case still owns a valid allocation so close and GC
  * follow the same lifetime rules. No borrowed register window escapes an API method.
- * All reads and writes are confined to the Context thread; close releases the root once.
+ * All reads and writes are confined to the Context thread; close releases the snapshot once.
+ * A cleared single-cell root may then be reused by a new handle in the same Context.
  */
 final class ValueCells implements AutoCloseable {
   final Context owner;
@@ -25,9 +24,7 @@ final class ValueCells implements AutoCloseable {
   ValueCells(Context owner, int size) {
     this.owner = owner;
     this.size = size;
-    VM vm = owner.runtime();
-    long address = vm.heap().allocate(ElxHeap.Layout.VALUES, Math.max(1, size));
-    root = vm.heap().pin(address, PinMode.STRONG);
+    root = owner.acquireCells(size);
   }
 
   long address(int index) {
@@ -100,7 +97,7 @@ final class ValueCells implements AutoCloseable {
   @Override
   public void close() {
     if (closed) return;
-    root.close();
+    owner.releaseCells(root, size);
     closed = true;
   }
 }
